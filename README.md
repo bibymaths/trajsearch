@@ -1,5 +1,11 @@
 # TrajSearch
 
+> PyPI release coming soon. Once published, installation will be:
+
+```bash
+pip install trajsearch
+```
+
 [![CI](https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml/badge.svg)](https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml)
 [![Documentation](https://github.com/bibymaths/trajsearch/actions/workflows/docs.yml/badge.svg)](https://github.com/bibymaths/trajsearch/actions/workflows/docs.yml)
 [![PyPI](https://img.shields.io/pypi/v/trajsearch)](https://pypi.org/project/trajsearch/)
@@ -14,6 +20,8 @@ Efficient retrieval of millions of time-series trajectories with exact discrete 
 FAISS is the candidate-retrieval engine. It does not calculate Fréchet distance and its L2 neighbors are not guaranteed to be the exact Fréchet neighbors. The candidate pool is deliberately reranked with an independent dynamic-programming implementation.
 
 ## Install
+
+For experimenting with the tool, clone the repo first and then:
 
 ```bash
 uv sync

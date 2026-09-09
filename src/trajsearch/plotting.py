@@ -1,0 +1,102 @@
+"""Clean static plots for query trajectories and exact matches."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+
+def plot_results(
+    query: np.ndarray,
+    trajectories: np.ndarray | Sequence[np.ndarray],
+    results: Any,
+    *,
+    n: int | None = None,
+    time: np.ndarray | None = None,
+    title: str = "Nearest trajectories by exact discrete Fréchet distance",
+    xlabel: str = "Time",
+    ylabel: str = "Value",
+    save: str | None = None,
+    dpi: int = 300,
+    multivariate: str = "separate",
+) -> tuple[Any, Any]:
+    """Plot top matches and return ``(Figure, Axes)``.
+
+    For multivariate trajectories, ``multivariate='separate'`` creates one axis per
+    dimension. ``multivariate='first'`` plots only dimension zero on one axis.
+    """
+    import matplotlib.pyplot as plt
+
+    q = np.asarray(query)
+    if q.ndim == 1:
+        q = q[:, None]
+    if q.ndim != 2:
+        raise ValueError("query must have shape (T,) or (T, D)")
+    count = min(len(results.indices), n if n is not None else len(results.indices))
+    if count < 1:
+        raise ValueError("results contain no trajectories to plot")
+    if multivariate not in {"separate", "first"}:
+        raise ValueError("multivariate must be 'separate' or 'first'")
+    dimensions = q.shape[1] if multivariate == "separate" else 1
+    fig, axes = plt.subplots(
+        dimensions, 1, figsize=(9, 4.6 * dimensions), squeeze=False, sharex=False
+    )
+    axes_array = axes[:, 0]
+    if time is None:
+        time_values = np.arange(q.shape[0])
+    else:
+        time_values = np.asarray(time)
+        if time_values.shape != (q.shape[0],):
+            raise ValueError("time must have the same length as the query")
+    database = trajectories
+    for dimension, axis in enumerate(axes_array):
+        dim = dimension if multivariate == "separate" else 0
+        axis.plot(
+            time_values,
+            q[:, dim],
+            color="black",
+            linewidth=2.4,
+            linestyle="--",
+            marker="o",
+            markersize=5.5,
+            markerfacecolor="white",
+            markeredgecolor="black",
+            markeredgewidth=0.9,
+            zorder=5,
+            label="Query",
+        )
+        for rank, (index, distance) in enumerate(
+            zip(results.indices[:count], results.distances[:count], strict=True), 1
+        ):
+            item = database[int(index)]
+            item = np.asarray(item)
+            if item.ndim == 1:
+                item = item[:, None]
+            item_time = (
+                np.arange(item.shape[0])
+                if time is None and item.shape[0] != len(time_values)
+                else time_values
+            )
+            label = str(results.labels[rank - 1])
+            axis.plot(
+                item_time,
+                item[:, dim],
+                linewidth=1.7,
+                marker="o",
+                markersize=4.2,
+                markeredgecolor="black",
+                markeredgewidth=0.65,
+                label=f"{label} (Fréchet={distance:.4g})",
+                alpha=0.9,
+            )
+        axis.set_xlabel(xlabel)
+        axis.set_ylabel(ylabel if dimensions == 1 else f"{ylabel} {dim + 1}")
+        axis.grid(True, alpha=0.22, linewidth=0.7)
+        axis.legend(frameon=True, fontsize=9)
+        axis.set_title(title if dimensions == 1 else f"{title} — dimension {dim + 1}")
+    fig.tight_layout()
+    if save is not None:
+        fig.savefig(save, dpi=dpi, bbox_inches="tight")
+    return fig, axes_array[0] if dimensions == 1 else axes_array

@@ -17,3 +17,6 @@ jitted = frechet_jax(query, candidates)
 ```
 
 NumPy is the readable reference. Numba uses a compiled rolling-row CPU kernel and parallelizes independent candidates. JAX uses `jax.jit`, `jax.vmap`, and `jax.lax.fori_loop`; its first call includes compilation and should be measured separately from steady-state calls.
+
+To compare time courses in real time rather than values alone, see
+[Time courses](time-courses.md).

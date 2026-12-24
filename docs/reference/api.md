@@ -12,6 +12,8 @@ from trajsearch import (
     frechet_numpy,
     frechet_numba,
     frechet_jax,
+    pointwise_differences,
+    time_value_points,
 )
 ```
 
@@ -34,6 +36,14 @@ from trajsearch import (
 ::: trajsearch.frechet.frechet_numba_pairs
 
 ::: trajsearch.frechet.frechet_jax_pairs
+
+## Time courses
+
+See the [time courses guide](../guide/time-courses.md).
+
+::: trajsearch.time_value_points
+
+::: trajsearch.pointwise_differences
 
 ## Planning and plotting
 

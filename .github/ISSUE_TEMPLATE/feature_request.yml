@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an addition or change
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "trajsearch is about trajectory retrieval: candidate search plus exact ranking. Proposals outside that scope are likely to be declined."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and cannot
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal and alternatives
+      description: The API you would like, and what you do today instead

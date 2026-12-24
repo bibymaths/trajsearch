@@ -1,0 +1,5 @@
+# Default owner
+* @bibymaths
+/.github/ @bibymaths
+/src/trajsearch/frechet/ @bibymaths
+/src/trajsearch/_version.py @bibymaths

@@ -13,3 +13,4 @@ benchmark-results/
 *.egg-info/
 top_matches.png
 release-assets/
+.idea/

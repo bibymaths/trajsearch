@@ -11,17 +11,29 @@ import numpy as np
 
 @dataclass
 class SearchResults:
-    """Top matches of one query plus the FAISS candidate pool they were chosen from.
+    """Top matches of one query plus the candidate pool they were chosen from.
 
     Attributes:
         indices: Database row indices of the top matches, nearest first.
         labels: Labels of the top matches.
-        distances: Exact discrete Fréchet distances of the top matches.
-        candidate_indices: Row indices of every FAISS candidate, in FAISS order.
+        distances: Exact distances of the top matches under ``method``: the
+            discrete Fréchet distance for ``"frechet"``, the root mean square
+            difference for ``"pointwise"``.
+        candidate_indices: Row indices of every candidate, in FAISS order (or in
+            row order when ``retrieval`` is ``"among"``).
         candidate_distances: Squared L2 distances FAISS reported in embedding space.
-            These rank candidates only; they are not Fréchet distances.
+            These rank candidates only; they are not exact distances. ``NaN`` when
+            ``retrieval`` is ``"among"``, because FAISS was not used.
         backend: Exact backend that computed ``distances``.
         query_index: Position of the query in a batch, if any.
+        method: ``"frechet"`` or ``"pointwise"``.
+        max_differences: For ``"pointwise"``, the largest difference at any time
+            point of each top match; ``None`` for ``"frechet"``.
+        retrieval: ``"faiss"`` when candidates came from the index, ``"among"`` when
+            every row passed to ``among`` was compared exactly.
+        excluded: Database rows FAISS could not return because their time range
+            does not cover the retrieval grid (always ``0`` without times or with
+            ``among``).
     """
 
     indices: np.ndarray
@@ -31,6 +43,10 @@ class SearchResults:
     candidate_distances: np.ndarray
     backend: str
     query_index: int | None = None
+    method: str = "frechet"
+    max_differences: np.ndarray | None = None
+    retrieval: str = "faiss"
+    excluded: int = 0
 
     def __post_init__(self) -> None:
         self.indices = np.asarray(self.indices, dtype=np.int64)
@@ -38,36 +54,67 @@ class SearchResults:
         self.distances = np.asarray(self.distances, dtype=np.float64)
         self.candidate_indices = np.asarray(self.candidate_indices, dtype=np.int64)
         self.candidate_distances = np.asarray(self.candidate_distances, dtype=np.float64)
+        if self.max_differences is not None:
+            self.max_differences = np.asarray(self.max_differences, dtype=np.float64)
 
     def to_dict(self) -> dict[str, Any]:
-        """Return JSON-friendly result fields."""
-        return {
+        """Return JSON-friendly result fields.
+
+        Fréchet results keep the 0.1.0 key ``frechet_distances``; pointwise results
+        have ``rms_differences`` and ``max_differences`` instead. Every result has
+        ``method``.
+        """
+        result: dict[str, Any] = {
             "indices": self.indices.tolist(),
             "labels": self.labels.tolist(),
-            "frechet_distances": self.distances.tolist(),
-            "candidate_indices": self.candidate_indices.tolist(),
-            "faiss_distances": self.candidate_distances.tolist(),
-            "backend": self.backend,
-            "query_index": self.query_index,
         }
+        if self.method == "pointwise":
+            result["rms_differences"] = self.distances.tolist()
+            result["max_differences"] = (
+                [] if self.max_differences is None else self.max_differences.tolist()
+            )
+        else:
+            result["frechet_distances"] = self.distances.tolist()
+        result.update(
+            {
+                "candidate_indices": self.candidate_indices.tolist(),
+                "faiss_distances": [
+                    None if np.isnan(value) else value
+                    for value in self.candidate_distances.tolist()
+                ],
+                "backend": self.backend,
+                "query_index": self.query_index,
+                "method": self.method,
+                "retrieval": self.retrieval,
+                "excluded": self.excluded,
+            }
+        )
+        return result
 
     def to_dataframe(self) -> Any:
         """Return the top matches as a DataFrame.
 
         Returns:
             A ``pandas.DataFrame`` with columns ``rank``, ``index``, ``label`` and
-            ``frechet_distance``.
+            ``frechet_distance`` (``"frechet"``), or ``rms_difference`` and
+            ``max_difference`` (``"pointwise"``). The method is also in
+            ``DataFrame.attrs["method"]``.
         """
         import pandas as pd
 
-        return pd.DataFrame(
-            {
-                "rank": np.arange(1, len(self.indices) + 1),
-                "index": self.indices,
-                "label": self.labels,
-                "frechet_distance": self.distances,
-            }
-        )
+        columns: dict[str, Any] = {
+            "rank": np.arange(1, len(self.indices) + 1),
+            "index": self.indices,
+            "label": self.labels,
+        }
+        if self.method == "pointwise":
+            columns["rms_difference"] = self.distances
+            columns["max_difference"] = self.max_differences
+        else:
+            columns["frechet_distance"] = self.distances
+        frame = pd.DataFrame(columns)
+        frame.attrs["method"] = self.method
+        return frame
 
     def plot(self, query: np.ndarray, trajectories: Any, **kwargs: Any) -> tuple[Any, Any]:
         """Plot the query and these matches.

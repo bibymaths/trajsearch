@@ -10,7 +10,7 @@ uv sync --all-groups
 
 ## Checks
 
-Run these before opening a pull request; CI runs the same set on Python 3.11 to 3.13.
+Run these before opening a pull request; CI runs the same set on Python 3.11 to 3.14.
 
 ```bash
 uv run pytest --cov=trajsearch --cov-report=term-missing

@@ -15,7 +15,8 @@ def plot_results(
     *,
     n: int | None = None,
     time: np.ndarray | None = None,
-    title: str = "Nearest trajectories by exact discrete Fréchet distance",
+    trajectory_times: np.ndarray | Sequence[np.ndarray] | None = None,
+    title: str | None = None,
     xlabel: str = "Time",
     ylabel: str = "Value",
     save: str | None = None,
@@ -25,7 +26,8 @@ def plot_results(
     """Plot a query and its top matches.
 
     The query is drawn as a black dashed line with white markers; matches use the
-    Matplotlib colour cycle and show their Fréchet distance in the legend.
+    Matplotlib colour cycle and show their distance in the legend (Fréchet, or the
+    RMS difference for pointwise results).
 
     Args:
         query: Query of shape ``(T,)`` or ``(T, D)``.
@@ -33,7 +35,9 @@ def plot_results(
         results: A `SearchResults`.
         n: Number of matches to draw (default: all).
         time: Time values for the x-axis, one per query point (default: ``0..T-1``).
-        title: Axis title.
+        trajectory_times: Times of the database rows, one grid for all or one per
+            row, so each match is drawn at its own times.
+        title: Axis title (default: names the method).
         xlabel: X-axis label.
         ylabel: Y-axis label.
         save: Write the figure to this path if given.
@@ -72,6 +76,14 @@ def plot_results(
         if time_values.shape != (q.shape[0],):
             raise ValueError("time must have the same length as the query")
     database = trajectories
+    method = getattr(results, "method", "frechet")
+    if title is None:
+        title = (
+            "Nearest trajectories by pointwise RMS difference"
+            if method == "pointwise"
+            else "Nearest trajectories by exact discrete Fréchet distance"
+        )
+    measure = "RMS" if method == "pointwise" else "Fréchet"
     for dimension, axis in enumerate(axes_array):
         dim = dimension if multivariate == "separate" else 0
         axis.plot(
@@ -95,11 +107,16 @@ def plot_results(
             item = np.asarray(item)
             if item.ndim == 1:
                 item = item[:, None]
-            item_time = (
-                np.arange(item.shape[0])
-                if time is None and item.shape[0] != len(time_values)
-                else time_values
-            )
+            if isinstance(trajectory_times, np.ndarray) and trajectory_times.ndim == 1:
+                item_time = trajectory_times
+            elif trajectory_times is not None:
+                item_time = np.asarray(trajectory_times[int(index)])
+            else:
+                item_time = (
+                    np.arange(item.shape[0])
+                    if time is None and item.shape[0] != len(time_values)
+                    else time_values
+                )
             label = str(results.labels[rank - 1])
             axis.plot(
                 item_time,
@@ -109,7 +126,7 @@ def plot_results(
                 markersize=4.2,
                 markeredgecolor="black",
                 markeredgewidth=0.65,
-                label=f"{label} (Fréchet={distance:.4g})",
+                label=f"{label} ({measure}={distance:.4g})",
                 alpha=0.9,
             )
         axis.set_xlabel(xlabel)

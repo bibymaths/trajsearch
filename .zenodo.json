@@ -1,5 +1,5 @@
 {
-  "title": "trajsearch: trajectory search with FAISS retrieval and exact discrete Fréchet reranking",
+  "title": "trajsearch: trajectory and time-course search with FAISS retrieval and exact Fréchet reranking",
   "description": "trajsearch finds the trajectories in a large collection that are closest to a query. FAISS retrieves candidates from fixed-length embeddings, and the candidates are ranked by an exact distance: discrete Fréchet (NumPy reference, Numba and JAX kernels) or a pointwise comparison. Time courses can be compared in real time, as curves of points (time / time_scale, value / value_scale), so that the same pulse at different times is not a perfect match. Python package with a command-line interface.",
   "upload_type": "software",
   "access_right": "open",

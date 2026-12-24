@@ -13,6 +13,9 @@ identifiers:
     value: 10.5281/zenodo.25604465
     description: "Concept DOI: all versions of trajsearch, resolves to the latest (Zenodo)"
   - type: doi
+    value: 10.5281/zenodo.25614857
+    description: "trajsearch 0.2.0 (Zenodo)"
+  - type: doi
     value: 10.5281/zenodo.25604466
     description: "trajsearch 0.1.0 (Zenodo)"
 repository-code: "https://github.com/bibymaths/trajsearch"

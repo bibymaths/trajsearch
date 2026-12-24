@@ -67,11 +67,30 @@ def run_benchmark(
     index_kind: str = "hnsw",
     validation_size: int = 2,
 ) -> dict[str, Any]:
-    """Run a benchmark at the requested size and write JSON/CSV outputs.
+    """Benchmark index construction and search on synthetic random-walk data.
 
-    The generator uses a deterministic chunked memmap, so large runs do not
-    create a second in-memory copy of the database. The function does not
-    pretend that an infeasible run succeeded: allocation errors propagate.
+    The database is generated once, in chunks, into a memory-mapped ``.npy`` file
+    under ``output_directory`` and reused on later runs. Timings are measured for
+    this invocation; memory figures come from `estimate_memory`.
+    Allocation errors propagate rather than being reported as results.
+
+    Args:
+        n_trajectories: Number of trajectories.
+        length: Time points per trajectory.
+        dimensions: Channels per time point.
+        output_directory: Where ``benchmark.json``, ``benchmark.csv`` and the
+            generated data are written.
+        seed: Seed for the generator.
+        candidate_sizes: Candidate pool sizes to time.
+        index_kind: FAISS index type.
+        validation_size: Queries used for Recall@k. Recall is only measured for
+            databases of at most 10,000 trajectories.
+
+    Returns:
+        The report that is also written to ``benchmark.json``.
+
+    Raises:
+        ValueError: If a size argument is not positive.
     """
     if min(n_trajectories, length, dimensions) < 1:
         raise ValueError("benchmark sizes must be positive")

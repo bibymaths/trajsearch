@@ -10,7 +10,11 @@ import numpy as np
 
 @dataclass(frozen=True)
 class IndexConfig:
-    """Concise FAISS index configuration."""
+    """FAISS index settings, validated on construction.
+
+    See `TrajectorySearch` for the meaning of each field.
+    ``kind`` also accepts ``"ivf-flat"`` and ``"ivfflat"`` as aliases of ``"ivf"``.
+    """
 
     kind: str = "hnsw"
     hnsw_m: int = 32
@@ -35,7 +39,11 @@ class IndexConfig:
 
 @dataclass(frozen=True)
 class MemoryEstimate:
-    """Approximate memory plan in bytes; estimates are intentionally conservative."""
+    """Planned memory use in bytes, as returned by `estimate_memory`.
+
+    These are planning figures, not measurements: resident memory also depends on
+    the allocator, FAISS internals and the JAX runtime.
+    """
 
     raw_trajectories_bytes: int
     embedding_bytes: int
@@ -44,6 +52,7 @@ class MemoryEstimate:
     approximate_total_bytes: int
 
     def to_dict(self) -> dict[str, int | float]:
+        """Return the byte counts plus the same values in GiB (keys ending in ``_gib``)."""
         values: dict[str, int | float] = asdict(self)
         for key, value in list(values.items()):
             values[f"{key}_gib"] = float(value) / 2**30
@@ -60,7 +69,25 @@ def estimate_memory(
     candidate_k: int = 1000,
     hnsw_m: int = 32,
 ) -> MemoryEstimate:
-    """Estimate storage and working memory without allocating the dataset."""
+    """Estimate memory for a database without allocating it.
+
+    Args:
+        n_trajectories: Number of trajectories ``N``.
+        trajectory_length: Time points per trajectory ``T``.
+        dimensions: Channels per time point ``D``.
+        dtype: Storage dtype of the raw trajectories.
+        embedding: ``"raw"`` or ``"raw+derivative"``. PCA is not supported because its
+            size depends on the number of components.
+        index: FAISS index type.
+        candidate_k: Candidates reranked per query.
+        hnsw_m: HNSW graph degree.
+
+    Returns:
+        The estimate.
+
+    Raises:
+        ValueError: If a size is not positive or ``embedding="pca"``.
+    """
     if min(n_trajectories, trajectory_length, dimensions, candidate_k) < 1:
         raise ValueError("sizes must be positive")
     itemsize = np.dtype(dtype).itemsize

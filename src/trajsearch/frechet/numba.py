@@ -1,4 +1,4 @@
-"""Numba-compiled rolling-row Fréchet kernels."""
+"""Numba-compiled discrete Fréchet kernels for the CPU."""
 
 from __future__ import annotations
 
@@ -71,7 +71,26 @@ def frechet_numba(
     *,
     parallel: bool = True,
 ) -> float | np.ndarray:
-    """Compute one-to-many exact distances with a compiled CPU kernel."""
+    """Compute exact discrete Fréchet distances with a compiled CPU kernel.
+
+    The first call compiles the kernel (cached on disk afterwards). Results match
+    `frechet_numpy` to floating-point tolerance.
+
+    Args:
+        query: Query of shape ``(T,)`` or ``(T, D)``.
+        trajectories: One trajectory of shape ``(T',)`` or ``(T', D)``, a batch of
+            shape ``(N, T')`` or ``(N, T', D)``, or a sequence of arrays whose
+            lengths may differ.
+        parallel: Spread a batch over threads with ``numba.prange``.
+
+    Returns:
+        A float for a single trajectory (or a batch of one), otherwise an array of
+        shape ``(N,)``.
+
+    Raises:
+        ImportError: If Numba is not installed.
+        ValueError: If shapes are incompatible.
+    """
     if njit is None:
         raise ImportError("Numba is required for the numba backend")
     q = _canonical_query(query)
@@ -99,7 +118,19 @@ def frechet_numba(
 
 
 def frechet_numba_pairs(queries: np.ndarray, trajectories: np.ndarray) -> np.ndarray:
-    """Compute paired distances for equal-shaped query and candidate batches."""
+    """Compute ``d(queries[n], trajectories[n])`` for each ``n``.
+
+    Args:
+        queries: Batch of shape ``(N, T)`` or ``(N, T, D)``.
+        trajectories: Batch of the same shape.
+
+    Returns:
+        Array of shape ``(N,)``.
+
+    Raises:
+        ImportError: If Numba is not installed.
+        ValueError: If the two batches differ in shape.
+    """
     if njit is None:
         raise ImportError("Numba is required for the numba backend")
     q = np.asarray(queries)

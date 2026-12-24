@@ -1,4 +1,4 @@
-"""The small public search API."""
+"""High-level search API: `TrajectorySearch`."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from ._version import __version__
 from .config import IndexConfig
 from .embeddings import EmbeddingTransformer
 from .frechet import (
@@ -21,7 +22,54 @@ from .validation import TrajectoryInput, canonicalize_trajectories, validate_que
 
 
 class TrajectorySearch:
-    """Two-stage retrieval: FAISS candidates followed by exact Fréchet ranking."""
+    """Two-stage trajectory search: FAISS candidates, then exact Fréchet ranking.
+
+    Each trajectory is mapped to a fixed-length vector and stored in a FAISS index.
+    A query retrieves ``candidate_k`` nearest vectors under L2, and only those
+    candidates are ranked by exact discrete Fréchet distance. The final ranking is
+    exact within the candidate pool; use `evaluate_retrieval` to measure how
+    often the pool contains the true neighbours.
+
+    Args:
+        backend: Exact Fréchet backend: ``"auto"``, ``"numpy"``, ``"numba"`` or
+            ``"jax"``. ``"auto"`` picks JAX, then Numba, then NumPy, and always uses
+            NumPy for variable-length collections.
+        faiss_index: FAISS index type: ``"flat"``, ``"hnsw"``, ``"ivf"`` or ``"ivfpq"``.
+        candidate_k: Default number of FAISS candidates reranked per query.
+        embedding: Retrieval representation: ``"raw"``, ``"raw+derivative"`` or ``"pca"``.
+        standardize: Standardise each embedding feature to zero mean and unit variance.
+        embedding_length: Length every trajectory is resampled to before embedding.
+            ``None`` keeps the fitted length (the longest one for variable lengths).
+        pca_components: Number of PCA components for ``embedding="pca"``
+            (default ``min(64, available)``).
+        pca_sample_size: Rows sampled to fit PCA.
+        random_state: Seed for the PCA sample.
+        hnsw_m: HNSW graph degree.
+        ef_search: HNSW search breadth; raised automatically to the requested candidate count.
+        ef_construction: HNSW construction breadth.
+        nlist: Number of IVF cells (capped at the database size).
+        nprobe: IVF cells visited per query.
+        pq_m: Number of product-quantiser subvectors for IVF-PQ; must divide the
+            embedding dimension.
+        pq_bits: Bits per product-quantiser code.
+        train_size: Leading vectors used to train IVF indexes.
+        add_batch_size: Vectors added to the index per batch.
+        mmap: Open ``.npy`` inputs as read-only memory maps.
+        use_gpu: Move the FAISS index to a GPU (needs a FAISS GPU build).
+        gpu_device: GPU device ordinal.
+
+    Raises:
+        ValueError: If ``backend``, ``faiss_index``, ``embedding`` or a size
+            parameter is invalid.
+
+    Example:
+        >>> import numpy as np
+        >>> from trajsearch import TrajectorySearch
+        >>> data = np.random.default_rng(0).normal(size=(500, 32)).astype("float32")
+        >>> engine = TrajectorySearch(faiss_index="flat", candidate_k=50).fit(data)
+        >>> engine.search(data[3], k=1).indices.tolist()
+        [3]
+    """
 
     def __init__(
         self,
@@ -86,22 +134,47 @@ class TrajectorySearch:
 
     @property
     def fitted(self) -> bool:
+        """Whether `fit` or `load` has populated the index."""
         return self.index is not None and self.trajectories is not None
 
     @property
     def dimensions(self) -> int:
+        """Number of channels ``D`` per time point in the fitted trajectories.
+
+        Raises:
+            RuntimeError: If the engine has not been fitted.
+        """
         if self.embedding.dimensions_ is None:
             raise RuntimeError("engine has not been fitted")
         return self.embedding.dimensions_
 
     @property
     def n_trajectories(self) -> int:
+        """Number of trajectories in the fitted database.
+
+        Raises:
+            RuntimeError: If the engine has not been fitted.
+        """
         if self.trajectories is None:
             raise RuntimeError("engine has not been fitted")
         return len(self.trajectories)
 
     def fit(self, trajectories: TrajectoryInput, labels: Any = None) -> TrajectorySearch:
-        """Fit the embedding and FAISS index on a trajectory collection."""
+        """Fit the embedding and build the FAISS index.
+
+        Args:
+            trajectories: An array of shape ``(N, T)`` or ``(N, T, D)``, a sequence of
+                ``(T_i,)`` or ``(T_i, D)`` arrays (lengths may differ), or a path to a
+                ``.npy`` or ``.npz`` file.
+            labels: One label per trajectory. Defaults to the string row indices.
+
+        Returns:
+            The fitted engine, so calls can be chained.
+
+        Raises:
+            ValueError: If the data are empty, non-finite or inconsistently shaped,
+                or ``labels`` has the wrong length.
+        """
         if isinstance(trajectories, (str, Path)):
             self.source_path = str(Path(trajectories).resolve())
         data, variable_length = canonicalize_trajectories(trajectories, mmap=self.mmap)
@@ -159,7 +232,23 @@ class TrajectorySearch:
     def search(
         self, query: np.ndarray, *, k: int = 10, candidate_k: int | None = None
     ) -> SearchResults:
-        """Retrieve candidates with FAISS and return exact top-k Fréchet matches."""
+        """Return the ``k`` nearest trajectories by exact discrete Fréchet distance.
+
+        Args:
+            query: Query trajectory of shape ``(T,)`` or ``(T, D)``; ``T`` may differ
+                from the database length.
+            k: Number of matches to return.
+            candidate_k: FAISS candidates to rerank. Defaults to the value given at
+                construction.
+
+        Returns:
+            The top matches (ties broken by index) and the full candidate pool.
+
+        Raises:
+            RuntimeError: If the engine has not been fitted.
+            ValueError: If ``k`` or ``candidate_k`` is not positive or the query
+                dimensions do not match.
+        """
         self._require_fitted()
         if k < 1:
             raise ValueError("k must be positive")
@@ -201,7 +290,19 @@ class TrajectorySearch:
         k: int = 10,
         candidate_k: int | None = None,
     ) -> BatchSearchResults:
-        """Search several queries, retaining one structured result per query."""
+        """Search several equal-length queries.
+
+        Args:
+            queries: Array of shape ``(N, T)`` or ``(N, T, D)``.
+            k: Number of matches per query.
+            candidate_k: FAISS candidates per query.
+
+        Returns:
+            One `SearchResults` per query.
+
+        Raises:
+            ValueError: If ``queries`` is not two- or three-dimensional.
+        """
         self._require_fitted()
         array = np.asarray(queries)
         if array.ndim == 2:
@@ -211,7 +312,16 @@ class TrajectorySearch:
         return BatchSearchResults([self.search(q, k=k, candidate_k=candidate_k) for q in array])
 
     def plot_top(self, query: np.ndarray, results: SearchResults, **kwargs: Any) -> tuple[Any, Any]:
-        """Plot a query and its top exact matches."""
+        """Plot a query and its top matches.
+
+        Args:
+            query: The query passed to `search`.
+            results: The result of that search.
+            **kwargs: Passed to `plot_results`.
+
+        Returns:
+            The Matplotlib ``(Figure, Axes)``.
+        """
         self._require_fitted()
         from .plotting import plot_results
 
@@ -225,7 +335,24 @@ class TrajectorySearch:
         k: int = 10,
         candidate_sizes: list[int] | tuple[int, ...] = (100, 500, 1000, 2500, 5000),
     ) -> dict[str, Any]:
-        """Measure overlap between exact global neighbors and FAISS reranked neighbors."""
+        """Measure Recall@k of the two-stage search against exhaustive search.
+
+        For each validation query the exact ``k`` nearest neighbours are found by
+        computing the Fréchet distance to every trajectory with the NumPy reference,
+        so this is slow and meant for a validation subset.
+
+        Args:
+            validation_queries: Query array of shape ``(T,)``, ``(N, T)`` or ``(N, T, D)``.
+            k: Neighbourhood size.
+            candidate_sizes: Candidate pool sizes to evaluate; each must be at least ``k``.
+
+        Returns:
+            A dictionary with ``k``, ``n_queries`` and ``recall_at_k``, which maps each
+            candidate size (as a string) to the mean recall over queries.
+
+        Raises:
+            ValueError: If a candidate size is smaller than ``k``.
+        """
         self._require_fitted()
         assert self.trajectories is not None
         queries = np.asarray(validation_queries)
@@ -258,7 +385,18 @@ class TrajectorySearch:
         return reports
 
     def save(self, directory: str | Path) -> Path:
-        """Save index, metadata, embedding state, labels, and trajectories transparently."""
+        """Save the engine to a directory of plain files.
+
+        The directory holds ``index.faiss`` (native FAISS format), ``metadata.json``,
+        ``labels.npy``, the embedding state as ``embedding_*.npy`` and the trajectories
+        as ``trajectories.npy`` (or ``trajectories.npz`` for variable lengths).
+
+        Args:
+            directory: Target directory; created if needed.
+
+        Returns:
+            The directory path.
+        """
         self._require_fitted()
         assert self.trajectories is not None and self.labels is not None and self.index is not None
         target = Path(directory)
@@ -277,7 +415,7 @@ class TrajectorySearch:
         for name, array in self.embedding.arrays().items():
             np.save(target / f"embedding_{name}.npy", array)
         metadata = {
-            "package_version": "0.1.0",
+            "package_version": __version__,
             "backend": self.backend,
             "candidate_k": self.candidate_k,
             "index_config": self.index_config.__dict__,
@@ -293,7 +431,16 @@ class TrajectorySearch:
 
     @classmethod
     def load(cls, directory: str | Path) -> TrajectorySearch:
-        """Load a directory produced by :meth:`save`."""
+        """Load an engine written by `save`.
+
+        Trajectories saved as ``.npy`` are memory-mapped read-only.
+
+        Args:
+            directory: Directory written by `save`.
+
+        Returns:
+            A fitted engine.
+        """
         source = Path(directory)
         metadata = json.loads((source / "metadata.json").read_text(encoding="utf-8"))
         index_config = metadata["index_config"]

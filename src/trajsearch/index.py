@@ -1,4 +1,4 @@
-"""FAISS index construction isolated from exact reranking."""
+"""FAISS index construction, persistence and GPU transfer."""
 
 from __future__ import annotations
 
@@ -24,7 +24,21 @@ def build_index(
     use_gpu: bool = False,
     gpu_device: int = 0,
 ) -> Any:
-    """Build and train a configured FAISS index, optionally moving it to GPU."""
+    """Build (and for IVF types, train) a FAISS index over the embeddings.
+
+    Args:
+        embeddings: Array of shape ``(N, F)``.
+        config: Index settings.
+        use_gpu: Move the finished index to a GPU.
+        gpu_device: GPU device ordinal.
+
+    Returns:
+        The populated FAISS index.
+
+    Raises:
+        ValueError: If ``F`` is not divisible by ``config.pq_m`` for IVF-PQ.
+        ImportError: If FAISS, or GPU FAISS when ``use_gpu`` is set, is unavailable.
+    """
     faiss = _faiss()
     vectors = np.ascontiguousarray(embeddings, dtype=np.float32)
     dimension = vectors.shape[1]
@@ -60,7 +74,7 @@ def build_index(
 
 
 def save_faiss_index(index: Any, path: str) -> None:
-    """Persist a FAISS index to a native index file."""
+    """Write a FAISS index to ``path``, copying it to the CPU first if needed."""
     faiss = _faiss()
     if hasattr(faiss, "index_gpu_to_cpu") and hasattr(index, "getDevice"):
         index = faiss.index_gpu_to_cpu(index)
@@ -68,7 +82,11 @@ def save_faiss_index(index: Any, path: str) -> None:
 
 
 def load_faiss_index(path: str, *, use_gpu: bool = False, gpu_device: int = 0) -> Any:
-    """Load a native FAISS index file and optionally move it to GPU."""
+    """Read a FAISS index from ``path``, optionally moving it to a GPU.
+
+    Raises:
+        ImportError: If ``use_gpu`` is set and GPU FAISS is unavailable.
+    """
     index = _faiss().read_index(path)
     if use_gpu:
         faiss = _faiss()

@@ -1,4 +1,4 @@
-"""Reference and accelerated discrete Fréchet distance implementations."""
+"""Discrete Fréchet distance: NumPy reference, Numba and JAX backends."""
 
 from .jax import frechet_jax, frechet_jax_pairs
 from .numba import frechet_numba, frechet_numba_pairs

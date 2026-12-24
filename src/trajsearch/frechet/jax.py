@@ -1,4 +1,4 @@
-"""JAX-jitted rolling-row Fréchet kernels with vectorized batching."""
+"""JAX discrete Fréchet kernels: ``jax.jit`` with ``jax.vmap`` over candidates."""
 
 from __future__ import annotations
 
@@ -59,7 +59,26 @@ def frechet_jax(
     query: np.ndarray,
     trajectories: np.ndarray | Sequence[np.ndarray],
 ) -> float | np.ndarray:
-    """Compute exact distances using a JIT-compiled dynamic program and ``vmap``."""
+    """Compute exact discrete Fréchet distances with a jitted kernel and ``vmap``.
+
+    The first call for each input shape includes compilation; time it separately
+    from steady-state calls. JAX uses float32 unless ``jax_enable_x64`` is set, so
+    results match `frechet_numpy` to float32 tolerance by default.
+
+    Args:
+        query: Query of shape ``(T,)`` or ``(T, D)``.
+        trajectories: One trajectory of shape ``(T',)`` or ``(T', D)``, a batch of
+            shape ``(N, T')`` or ``(N, T', D)``, or a sequence of arrays whose
+            lengths may differ.
+
+    Returns:
+        A float for a single trajectory (or a batch of one), otherwise an array of
+        shape ``(N,)``.
+
+    Raises:
+        ImportError: If JAX is not installed.
+        ValueError: If shapes are incompatible.
+    """
     jax, jnp = _jax_modules()
     q = np.asarray(query)
     if q.ndim == 1:
@@ -90,7 +109,19 @@ def frechet_jax(
 
 
 def frechet_jax_pairs(queries: np.ndarray, trajectories: np.ndarray) -> np.ndarray:
-    """Compute paired distances with an outer ``vmap`` over JAX pair kernels."""
+    """Compute ``d(queries[n], trajectories[n])`` for each ``n`` with ``vmap``.
+
+    Args:
+        queries: Batch of shape ``(N, T)`` or ``(N, T, D)``.
+        trajectories: Batch of the same shape.
+
+    Returns:
+        Array of shape ``(N,)``.
+
+    Raises:
+        ImportError: If JAX is not installed.
+        ValueError: If the two batches differ in shape.
+    """
     jax, jnp = _jax_modules()
     q = np.asarray(queries)
     x = np.asarray(trajectories)

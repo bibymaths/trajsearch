@@ -1,0 +1,32 @@
+{
+  "package_version": "0.1.0",
+  "backend": "numpy",
+  "candidate_k": 10,
+  "index_config": {
+    "kind": "flat",
+    "hnsw_m": 32,
+    "ef_search": 128,
+    "ef_construction": 80,
+    "nlist": 4096,
+    "nprobe": 32,
+    "pq_m": 16,
+    "pq_bits": 8,
+    "train_size": 100000,
+    "add_batch_size": 100000
+  },
+  "embedding": {
+    "method": "raw",
+    "standardize": true,
+    "embedding_length": null,
+    "pca_components": null,
+    "pca_sample_size": 10000,
+    "random_state": 0,
+    "input_length": 15,
+    "dimensions": 2
+  },
+  "variable_length": true,
+  "storage": "variable_npz",
+  "source_path": null,
+  "use_gpu": false,
+  "gpu_device": 0
+}

@@ -1,0 +1,42 @@
+/* trajsearch palette, shared with the other bibymaths packages. */
+:root {
+  --ts-navy: #1f2a44;
+  --ts-copper: #c4692f;
+  --ts-teal: #2ec4b6;
+  --ts-blue: #3a8fd6;
+}
+
+[data-md-color-primary="custom"] {
+  --md-primary-fg-color: var(--ts-navy);
+  --md-primary-fg-color--light: #34415f;
+  --md-primary-fg-color--dark: #141c30;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: #e8ecf4;
+}
+
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: var(--ts-copper);
+  --md-accent-fg-color--transparent: rgba(196, 105, 47, 0.1);
+}
+
+[data-md-color-scheme="default"][data-md-color-primary="custom"] {
+  --md-typeset-a-color: #2f6fb0;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+  --md-primary-fg-color: #141c30;
+  --md-typeset-a-color: #8fc3f0;
+}
+
+/* Show the picture that matches the colour scheme. */
+.only-dark {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .only-light {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .only-dark {
+  display: block;
+}

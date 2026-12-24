@@ -1,4 +1,4 @@
-"""Readable NumPy reference implementation."""
+"""Pure NumPy reference implementation of discrete Fréchet distance."""
 
 from __future__ import annotations
 
@@ -49,10 +49,24 @@ def frechet_numpy(
     query: np.ndarray,
     trajectories: np.ndarray | Sequence[np.ndarray],
 ) -> float | np.ndarray:
-    """Compute exact discrete Fréchet distance using rolling DP rows.
+    """Compute exact discrete Fréchet distances with a two-row dynamic program.
 
-    The recurrence is ``C(i,j) = max(min(C(i-1,j), C(i-1,j-1), C(i,j-1)), d(i,j))``.
-    Only two rows are retained, reducing working memory from ``O(Tq*T)`` to ``O(T)``.
+    The recurrence is ``C(i,j) = max(min(C(i-1,j), C(i-1,j-1), C(i,j-1)), d(i,j))``
+    with Euclidean ``d``. Only two rows are kept, so memory is ``O(T')`` rather than
+    ``O(T * T')``. This is the reference the compiled backends are tested against.
+
+    Args:
+        query: Query of shape ``(T,)`` or ``(T, D)``.
+        trajectories: One trajectory of shape ``(T',)`` or ``(T', D)``, a batch of
+            shape ``(N, T')`` or ``(N, T', D)``, or a sequence of arrays whose
+            lengths may differ.
+
+    Returns:
+        A float for a single trajectory (or a batch of one), otherwise an array of
+        shape ``(N,)``.
+
+    Raises:
+        ValueError: If shapes are incompatible, empty or contain non-finite values.
     """
     try:
         array = np.asarray(trajectories)

@@ -24,7 +24,13 @@ def _flatten(data: np.ndarray) -> np.ndarray:
 
 @dataclass
 class EmbeddingTransformer:
-    """Fit/transform state for raw, derivative, and sample-fit PCA embeddings."""
+    """Map trajectories to fixed-length float32 vectors for FAISS.
+
+    ``raw`` flattens the (resampled) values, ``raw+derivative`` appends first
+    differences, and ``pca`` projects the standardised features onto principal
+    components fitted on a seeded sample. Trailing-underscore fields hold the
+    fitted state. See `TrajectorySearch` for the parameters.
+    """
 
     method: str = "raw"
     standardize: bool = True
@@ -76,6 +82,18 @@ class EmbeddingTransformer:
         return raw
 
     def fit_transform(self, trajectories: np.ndarray | list[np.ndarray]) -> np.ndarray:
+        """Fit the embedding state and return the embedded database.
+
+        Args:
+            trajectories: Array of shape ``(N, T, D)`` or ``(N, T)``, or a list of
+                ``(T_i, D)`` arrays.
+
+        Returns:
+            A C-contiguous float32 array of shape ``(N, F)``.
+
+        Raises:
+            ValueError: If ``pca_components`` is out of range.
+        """
         data = self._prepare(trajectories)
         self.input_length_, self.dimensions_ = data.shape[1], data.shape[2]
         features = self._base(data)
@@ -102,6 +120,18 @@ class EmbeddingTransformer:
         return np.ascontiguousarray(features, dtype=np.float32)
 
     def transform(self, trajectories: np.ndarray | list[np.ndarray]) -> np.ndarray:
+        """Embed trajectories with the fitted state.
+
+        Args:
+            trajectories: Same layouts as `fit_transform`; lengths are resampled
+                to the fitted length.
+
+        Returns:
+            A C-contiguous float32 array of shape ``(N, F)``.
+
+        Raises:
+            RuntimeError: If the transformer has not been fitted.
+        """
         if self.input_length_ is None or self.dimensions_ is None:
             raise RuntimeError("embedding transformer has not been fitted")
         features = self._base(self._prepare(trajectories))
@@ -116,6 +146,7 @@ class EmbeddingTransformer:
         return np.ascontiguousarray(features, dtype=np.float32)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the JSON-serialisable settings and fitted shape (no arrays)."""
         result: dict[str, Any] = {
             "method": self.method,
             "standardize": self.standardize,
@@ -129,6 +160,7 @@ class EmbeddingTransformer:
         return result
 
     def arrays(self) -> dict[str, np.ndarray]:
+        """Return the fitted arrays that exist, keyed by short name."""
         return {
             key: value
             for key, value in {
@@ -142,6 +174,7 @@ class EmbeddingTransformer:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], arrays: dict[str, np.ndarray]) -> EmbeddingTransformer:
+        """Rebuild a fitted transformer from `to_dict` and `arrays` output."""
         transformer = cls(
             method=str(data["method"]),
             standardize=bool(data["standardize"]),

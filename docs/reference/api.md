@@ -1,17 +1,48 @@
 # Python API
 
-The stable high-level namespace is:
+Everything below is importable from the top-level package:
 
 ```python
 from trajsearch import (
     TrajectorySearch,
     SearchResults,
     BatchSearchResults,
+    MemoryEstimate,
+    estimate_memory,
     frechet_numpy,
     frechet_numba,
     frechet_jax,
-    estimate_memory,
 )
 ```
 
-`TrajectorySearch.fit` builds the embedding and index. `search` returns `SearchResults`; `search_batch` returns `BatchSearchResults`; `save` and `load` use transparent files. `SearchResults.to_dataframe()` creates a compact table containing exact Fréchet distances.
+## Search
+
+::: trajsearch.TrajectorySearch
+
+::: trajsearch.SearchResults
+
+::: trajsearch.BatchSearchResults
+
+## Fréchet distance
+
+::: trajsearch.frechet_numpy
+
+::: trajsearch.frechet_numba
+
+::: trajsearch.frechet_jax
+
+::: trajsearch.frechet.frechet_numba_pairs
+
+::: trajsearch.frechet.frechet_jax_pairs
+
+## Planning and plotting
+
+::: trajsearch.estimate_memory
+
+::: trajsearch.MemoryEstimate
+
+::: trajsearch.plotting.plot_results
+
+## Benchmarks
+
+::: trajsearch.benchmarks.run_benchmark

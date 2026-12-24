@@ -1,5 +1,5 @@
 [project]
-site_name = "TrajSearch"
+site_name = "trajsearch"
 site_description = "FAISS candidate retrieval with exact discrete Fréchet reranking"
 site_author = "Abhinav Mishra"
 site_url = "https://bibymaths.github.io/trajsearch/"
@@ -28,8 +28,15 @@ nav = [
     { "Python API" = "reference/api.md" },
     { CLI = "reference/cli.md" },
   ] },
-  { Contributing = "contributing.md" },
+  { Project = [
+    { Changelog = "project/changelog.md" },
+    { Contributing = "contributing.md" },
+    { "Code of conduct" = "project/code-of-conduct.md" },
+    { Security = "project/security.md" },
+    { License = "project/license.md" },
+  ] },
 ]
+extra_css = ["styles/overrides.css"]
 extra_javascript = [
   "javascripts/mathjax.js",
   "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js",
@@ -37,6 +44,8 @@ extra_javascript = [
 
 [project.theme]
 language = "en"
+logo = "assets/brand/logo.svg"
+favicon = "assets/brand/favicon.svg"
 features = [
   "navigation.instant",
   "navigation.instant.progress",
@@ -48,16 +57,18 @@ features = [
 ]
 
 [[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
 scheme = "default"
-primary = "teal"
-accent = "deep purple"
+primary = "custom"
+accent = "custom"
 toggle.icon = "material/brightness-7"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-primary = "teal"
-accent = "deep purple"
+primary = "custom"
+accent = "custom"
 toggle.icon = "material/brightness-4"
 toggle.name = "Switch to light mode"
 
@@ -71,6 +82,10 @@ custom_fences = [
 
 [project.markdown_extensions.pymdownx.highlight]
 anchor_linenums = true
+
+[project.markdown_extensions.pymdownx.snippets]
+base_path = ["."]
+check_paths = true
 
 [project.markdown_extensions]
 admonition = {}

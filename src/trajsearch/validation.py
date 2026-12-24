@@ -1,4 +1,4 @@
-"""Input validation and canonical trajectory representations."""
+"""Input validation and conversion to canonical array layouts."""
 
 from __future__ import annotations
 
@@ -12,7 +12,19 @@ TrajectoryInput: TypeAlias = np.ndarray | Sequence[np.ndarray] | str | Path
 
 
 def validate_trajectory(trajectory: np.ndarray, *, name: str = "trajectory") -> np.ndarray:
-    """Return a two-dimensional ``(time, dimensions)`` floating array."""
+    """Validate one trajectory and return it as a ``(T, D)`` float array.
+
+    Args:
+        trajectory: Array of shape ``(T,)`` or ``(T, D)``.
+        name: Name used in error messages.
+
+    Returns:
+        A C-contiguous float32 array (float64 if the input items are wider than 4 bytes).
+
+    Raises:
+        ValueError: If the shape is wrong, the array is empty or values are not finite.
+        TypeError: If the values are not numeric.
+    """
     array = np.asarray(trajectory)
     if array.ndim == 1:
         array = array[:, None]
@@ -34,7 +46,22 @@ def canonicalize_trajectories(
     *,
     mmap: bool = False,
 ) -> tuple[np.ndarray | list[np.ndarray], bool]:
-    """Canonicalize an ndarray/path/sequence and report whether lengths vary."""
+    """Convert supported inputs to a canonical layout.
+
+    Args:
+        trajectories: Array of shape ``(N, T)`` or ``(N, T, D)``, a sequence of
+            arrays, or a ``.npy``/``.npz`` path (the first array in an ``.npz``).
+        mmap: Memory-map ``.npy`` files read-only.
+
+    Returns:
+        ``(data, variable_length)``: a ``(N, T, D)`` array and ``False`` for
+        equal-length input, or a list of ``(T_i, D)`` arrays and whether the
+        lengths differ.
+
+    Raises:
+        ValueError: If the input is empty, non-finite, of an unsupported type, or
+            mixes dimensions.
+    """
     if isinstance(trajectories, (str, Path)):
         path = Path(trajectories)
         if path.suffix == ".npy":
@@ -78,7 +105,18 @@ def canonicalize_trajectories(
 
 
 def validate_query(query: np.ndarray, *, dimensions: int | None = None) -> np.ndarray:
-    """Validate a query and return ``(time, dimensions)`` float data."""
+    """Validate a query and return it as a ``(T, D)`` float array.
+
+    Args:
+        query: Array of shape ``(T,)`` or ``(T, D)``.
+        dimensions: Required ``D``, if known.
+
+    Returns:
+        The validated query.
+
+    Raises:
+        ValueError: If the query is invalid or has the wrong number of dimensions.
+    """
     result = validate_trajectory(query, name="query")
     if dimensions is not None and result.shape[1] != dimensions:
         raise ValueError(f"query has {result.shape[1]} dimensions; expected {dimensions}")

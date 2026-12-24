@@ -1,21 +1,26 @@
-`trajsearch` searches millions of ordered time-series trajectories without pretending that a vector index is a Fréchet index.
+# trajsearch
 
-```mermaid
-flowchart TD
-    A[Database trajectories] --> B[Fixed-dimensional embedding]
-    B --> C[FAISS index]
-    Q[Query] --> E[Query embedding]
-    E --> C
-    C --> D[Candidate pool]
-    D --> F[Exact discrete Fréchet]
-    F --> G[Exact ranking]
-    G --> H[Top matches and plot]
+`trajsearch` finds the trajectories in a large collection that are closest to a query under
+the discrete Fréchet distance, without treating a vector index as if it were a Fréchet index.
+
+![Database of trajectories, FAISS candidate retrieval, exact Fréchet reranking, top-k matches](assets/brand/pipeline-light.svg){ .only-light }
+![Database of trajectories, FAISS candidate retrieval, exact Fréchet reranking, top-k matches](assets/brand/pipeline-dark.svg){ .only-dark }
+
+FAISS retrieves plausible candidates quickly from fixed-length embeddings. NumPy, Numba or
+JAX then computes the exact discrete Fréchet distance on that small pool, and the final
+ranking uses only that distance.
+
+```bash
+pip install trajsearch
 ```
-
-FAISS retrieves plausible candidates quickly. JAX, Numba, or NumPy then calculates the actual scientific criterion on that small pool.
 
 ## Why two stages?
 
-Exact Fréchet evaluation is quadratic in trajectory length and cannot be directly implemented by standard FAISS metrics. A fixed-dimensional embedding makes large-scale retrieval possible, while reranking keeps the final ordering tied to the exact distance. Retrieval recall must be measured for every dataset and preprocessing choice.
+Exact Fréchet distance costs time proportional to the product of the two trajectory
+lengths, and no standard FAISS metric computes it. A fixed-length embedding makes search
+over millions of trajectories feasible; reranking ties the final order to the exact
+distance. The result is exact within the candidate pool, so candidate recall has to be
+measured for every dataset and preprocessing choice.
 
-Start with the [quickstart](guide/quickstart.md), then read [concepts](guide/concepts.md) and [benchmarking](guide/benchmarking.md).
+Start with the [quickstart](guide/quickstart.md), then read [concepts](guide/concepts.md)
+and [benchmarking](guide/benchmarking.md).

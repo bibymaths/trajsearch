@@ -1,4 +1,4 @@
-"""Clean static plots for query trajectories and exact matches."""
+"""Static Matplotlib plots of a query and its matches."""
 
 from __future__ import annotations
 
@@ -22,10 +22,31 @@ def plot_results(
     dpi: int = 300,
     multivariate: str = "separate",
 ) -> tuple[Any, Any]:
-    """Plot top matches and return ``(Figure, Axes)``.
+    """Plot a query and its top matches.
 
-    For multivariate trajectories, ``multivariate='separate'`` creates one axis per
-    dimension. ``multivariate='first'`` plots only dimension zero on one axis.
+    The query is drawn as a black dashed line with white markers; matches use the
+    Matplotlib colour cycle and show their Fréchet distance in the legend.
+
+    Args:
+        query: Query of shape ``(T,)`` or ``(T, D)``.
+        trajectories: The database that ``results.indices`` refers to.
+        results: A `SearchResults`.
+        n: Number of matches to draw (default: all).
+        time: Time values for the x-axis, one per query point (default: ``0..T-1``).
+        title: Axis title.
+        xlabel: X-axis label.
+        ylabel: Y-axis label.
+        save: Write the figure to this path if given.
+        dpi: Resolution used with ``save``.
+        multivariate: ``"separate"`` draws one axis per dimension; ``"first"``
+            draws dimension zero only.
+
+    Returns:
+        ``(Figure, Axes)`` for one axis, or ``(Figure, array of Axes)`` for several.
+
+    Raises:
+        ValueError: If shapes are invalid, ``results`` is empty or ``multivariate``
+            is unknown.
     """
     import matplotlib.pyplot as plt
 

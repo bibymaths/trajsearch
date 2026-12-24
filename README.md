@@ -1,57 +1,123 @@
-# TrajSearch
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bibymaths/trajsearch/main/docs/assets/brand/wordmark-dark.svg">
+    <img alt="trajsearch: trajectory search with exact Fréchet reranking" src="https://raw.githubusercontent.com/bibymaths/trajsearch/main/docs/assets/brand/wordmark-light.svg" width="520">
+  </picture>
+</p>
 
-> PyPI release coming soon. Once published, installation will be:
+<p align="center">
+  <a href="https://pypi.org/project/trajsearch/"><img alt="PyPI" src="https://img.shields.io/pypi/v/trajsearch"></a>
+  <a href="https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://bibymaths.github.io/trajsearch/"><img alt="Documentation" src="https://img.shields.io/badge/docs-bibymaths.github.io%2Ftrajsearch-1f2a44"></a>
+  <img alt="Python 3.11 to 3.13" src="https://img.shields.io/badge/python-3.11%E2%80%933.13-3a8fd6">
+  <a href="https://github.com/bibymaths/trajsearch/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-c4692f"></a>
+</p>
+
+# trajsearch
+
+`trajsearch` finds the trajectories in a large collection that are closest to a query
+under the discrete Fréchet distance. It works in two stages:
+
+1. Each trajectory is mapped to a fixed-length vector, and FAISS retrieves the
+   `candidate_k` nearest vectors under L2. This is fast but approximate: FAISS does not
+   compute Fréchet distance.
+2. The candidates are ranked by exact discrete Fréchet distance with a dynamic program
+   (NumPy reference, Numba or JAX).
+
+The ranking is exact within the candidate pool. Whether the pool contains the true
+nearest neighbours depends on your data and settings, so measure it with
+`evaluate_retrieval`.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bibymaths/trajsearch/main/docs/assets/brand/pipeline-dark.svg">
+    <img alt="Database of trajectories, FAISS candidate retrieval, exact Fréchet reranking, top-k matches" src="https://raw.githubusercontent.com/bibymaths/trajsearch/main/docs/assets/brand/pipeline-light.svg" width="900">
+  </picture>
+</p>
+
+## Install
 
 ```bash
 pip install trajsearch
 ```
 
-[![CI](https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml/badge.svg)](https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml)
-[![Documentation](https://github.com/bibymaths/trajsearch/actions/workflows/docs.yml/badge.svg)](https://github.com/bibymaths/trajsearch/actions/workflows/docs.yml)
-[![PyPI](https://img.shields.io/pypi/v/trajsearch)](https://pypi.org/project/trajsearch/)
-[![Python](https://img.shields.io/pypi/pyversions/trajsearch)](https://pypi.org/project/trajsearch/)
-[![License](https://img.shields.io/github/license/bibymaths/trajsearch)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/bibymaths/trajsearch?display_name=tag)](https://github.com/bibymaths/trajsearch/releases)
-
-<img src="docs/assets/logo.png"/>
-
-Efficient retrieval of millions of time-series trajectories with exact discrete Fréchet reranking.
-
-FAISS is the candidate-retrieval engine. It does not calculate Fréchet distance and its L2 neighbors are not guaranteed to be the exact Fréchet neighbors. The candidate pool is deliberately reranked with an independent dynamic-programming implementation.
-
-## Install
-
-For experimenting with the tool, clone the repo first and then:
+Python 3.11 to 3.13. This installs CPU FAISS (`faiss-cpu`), JAX, Numba, NumPy, pandas and
+Matplotlib. For JAX on an NVIDIA GPU, install the CUDA 12 extra:
 
 ```bash
-uv sync
+pip install "trajsearch[gpu]"
 ```
 
-## Index choices
+## Quickstart
 
 ```python
-TrajectorySearch(faiss_index="flat")  # exact L2 candidates
-TrajectorySearch(faiss_index="hnsw", hnsw_m=32)  # strong CPU default
-TrajectorySearch(faiss_index="ivf", nlist=4096)  # large databases
-TrajectorySearch(faiss_index="ivfpq", nlist=4096)  # lower memory, approximate
+import numpy as np
+from trajsearch import TrajectorySearch
+
+rng = np.random.default_rng(0)
+trajectories = np.cumsum(rng.normal(scale=0.2, size=(20_000, 128)), axis=1).astype(np.float32)
+query = trajectories[42] + rng.normal(scale=0.05, size=128).astype(np.float32)
+
+engine = TrajectorySearch(faiss_index="hnsw", candidate_k=500)
+engine.fit(trajectories)
+
+results = engine.search(query, k=5)
+print(results.to_dataframe())  # rank, index, label, frechet_distance
+engine.plot_top(query, results, save="top_matches.png")
+
+engine.save("my_index")  # plain files: FAISS index, JSON, NPY
+engine = TrajectorySearch.load("my_index")
 ```
 
-Validate the representation on held-out queries with `evaluate_retrieval`; candidate recall is part of the scientific result.
+Inputs can be an array of shape `(N, T)` or `(N, T, D)`, a list of `(T_i, D)` arrays
+with different lengths, or a path to an `.npy` or `.npz` file. Queries are `(T,)` or
+`(T, D)`. `results.distances` holds exact Fréchet distances;
+`results.candidate_distances` holds the FAISS L2 scores that were used only to pick
+candidates.
 
-## Benchmarking
+## Choosing an index
 
-The benchmark generates the requested dataset, builds the FAISS index, measures candidate retrieval and exact reranking, and writes JSON and CSV results. The values below are measured, not extrapolated.
+```python
+TrajectorySearch(faiss_index="flat")  # exact L2 candidates, brute force
+TrajectorySearch(faiss_index="hnsw", hnsw_m=32)  # good CPU default
+TrajectorySearch(faiss_index="ivf", nlist=4096)  # large databases
+TrajectorySearch(faiss_index="ivfpq", nlist=4096)  # least memory, most approximate
+```
+
+Check candidate recall on held-out queries before relying on a setting:
+
+```python
+report = engine.evaluate_retrieval(validation_queries, k=10, candidate_sizes=(500, 1000, 2500))
+print(report["recall_at_k"])
+```
+
+`evaluate_retrieval` computes the exact distance from each validation query to every
+trajectory with the NumPy reference, so run it on a subset of the database.
+
+## Command line
+
+The package installs `trajsearch` (also available as `trajectory-search`):
 
 ```bash
-uv run python benchmarks/benchmark_5m.py \
-    --n-trajectories 5_000_000 \
-    --length 128 \
-    --output benchmark-results/5m
+trajsearch build --input trajectories.npy --index hnsw --output my_index
+trajsearch query --index my_index --query query.npy --top-k 10
+trajsearch benchmark --n-trajectories 100000 --length 128 --output benchmark-results
 ```
 
-### 5M-trajectory result
+## Benchmark
 
-Configuration: 5,000,000 trajectories, length 128, one dimension, float32, seed 42, HNSW retrieval, JAX exact reranking, CPU-only.
+`benchmarks/benchmark_5m.py` generates a random-walk dataset, builds the index and times
+retrieval and exact reranking. It writes JSON and CSV. The values below were measured on
+the machine described further down; memory figures are estimates.
+
+```bash
+python benchmarks/benchmark_5m.py --n-trajectories 5_000_000 --length 128 --output benchmark-results/5m
+```
+
+### 5M trajectories
+
+Configuration: 5,000,000 trajectories, length 128, one dimension, float32, seed 42, HNSW
+retrieval, JAX exact reranking, CPU only.
 
 | Stage | Measured time |
 |---|---:|
@@ -66,11 +132,12 @@ Configuration: 5,000,000 trajectories, length 128, one dimension, float32, seed 
 | Candidate batch at k=5,000 | 0.00048 GiB |
 | Approximate total working memory | 7.90 GiB |
 
-These are planning estimates from the benchmark utility. Actual resident memory depends on allocator behaviour, FAISS internals, JAX runtime state, and the operating system.
+Actual resident memory depends on the allocator, FAISS internals, the JAX runtime and the
+operating system.
 
-### Query performance
+### Query latency
 
-The query measurements were obtained after index construction. Compilation time is reported separately from steady-state exact reranking.
+Measured after index construction, with JAX compilation reported separately.
 
 | Candidate k | Embedding | FAISS retrieval | JAX compile | JAX reranking | End-to-end | Queries/s |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -79,13 +146,15 @@ The query measurements were obtained after index construction. Compilation time 
 | 2,500 | 0.174 ms | 60.12 ms | 0.606 s | 186.28 ms | 206.20 ms | 4.85 |
 | 5,000 | 0.102 ms | 43.19 ms | 1.303 s | 2.088 s | 862.16 ms | 1.16 |
 
-The end-to-end measurement is the primary user-facing latency metric. The component timings are measured in separate calls, so they should not be added mechanically; JAX compilation state, caching, scheduling, and allocation can make isolated timings differ from the complete search call.
+End-to-end is the latency a user sees. The component timings come from separate calls,
+so they do not add up to it: compilation state, caching, scheduling and allocation differ
+between isolated calls and a full search.
 
-### Fréchet backend comparison
+### Fréchet backends
 
-The standalone kernel comparison used length-128 trajectories and a small batch of 32 candidates on the same machine.
+Length-128 trajectories, a batch of 32 candidates, same machine.
 
-| Backend | First-call / compilation | Steady state |
+| Backend | First call (incl. compilation) | Steady state |
 |---|---:|---:|
 | NumPy reference | 2.707 s | — |
 | Numba CPU | 2.721 s | 0.892 s |
@@ -93,7 +162,8 @@ The standalone kernel comparison used length-128 trajectories and a small batch 
 
 ### Hardware and software
 
-The benchmark ran on an AMD EPYC 7451 system with two sockets, 24 physical cores per socket, two threads per core, 96 logical CPUs, 128 MiB aggregate L3 cache, eight NUMA nodes, and no detected GPU.
+AMD EPYC 7451, two sockets, 24 cores per socket, two threads per core (96 logical CPUs),
+128 MiB L3 in total, eight NUMA nodes, no GPU.
 
 | Component | Version |
 |---|---|
@@ -101,3 +171,22 @@ The benchmark ran on an AMD EPYC 7451 system with two sockets, 24 physical cores
 | FAISS | 1.15.0 |
 | JAX | 0.10.2 |
 | Numba | 0.67.0 |
+
+## Documentation
+
+Guides and the API reference: <https://bibymaths.github.io/trajsearch/>
+
+## Development
+
+```bash
+git clone https://github.com/bibymaths/trajsearch
+cd trajsearch
+uv sync --all-groups
+uv run pytest
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full checks and the release process.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,15 +1,41 @@
 # Installation
 
-The supported environment manager is `uv` and the supported Python versions are 3.11 and 3.12.
+`trajsearch` supports Python 3.11, 3.12 and 3.13.
 
 ```bash
-uv sync
+pip install trajsearch
 ```
 
-Development and documentation dependencies:
+This installs CPU FAISS (`faiss-cpu`), JAX, Numba, NumPy, pandas and Matplotlib.
+
+## GPU
+
+For JAX on an NVIDIA GPU with CUDA 12:
 
 ```bash
+pip install "trajsearch[gpu]"
+```
+
+The `use_gpu=True` option of `TrajectorySearch` moves the FAISS index to a GPU and needs a
+FAISS GPU build (for example from conda-forge) instead of `faiss-cpu`. GPU support depends
+on your hardware and drivers and is not tested in CI.
+
+## From source
+
+```bash
+git clone https://github.com/bibymaths/trajsearch
+cd trajsearch
 uv sync --all-groups
 ```
 
-The default installation uses CPU FAISS. GPU JAX is hardware- and CUDA-specific; install the matching JAX extra in a separate environment when required. Normal CI does not require a GPU.
+`uv sync --all-groups` installs the development, documentation and benchmark tools as well.
+
+## Verifying a release
+
+Every GitHub release attaches the wheel, the source distribution, `SHA256SUMS` and a
+CycloneDX SBOM. The distributions also carry build provenance attestations:
+
+```bash
+sha256sum --check SHA256SUMS
+gh attestation verify trajsearch-*.whl --repo bibymaths/trajsearch
+```

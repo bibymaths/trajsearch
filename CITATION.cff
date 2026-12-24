@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "trajsearch"
+abstract: "Trajectory search: FAISS candidate retrieval followed by exact ranking under discrete Fréchet distance or a pointwise comparison, with optional comparison of time courses in real time."
+authors:
+  - family-names: "Mishra"
+    given-names: "Abhinav"
+    orcid: "https://orcid.org/0009-0005-3179-7408"
+doi: 10.5281/zenodo.25604465
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25604465
+    description: "Concept DOI: all versions of trajsearch, resolves to the latest (Zenodo)"
+  - type: doi
+    value: 10.5281/zenodo.25604466
+    description: "trajsearch 0.1.0 (Zenodo)"
+repository-code: "https://github.com/bibymaths/trajsearch"
+url: "https://bibymaths.github.io/trajsearch/"
+license: MIT
+version: 0.2.0
+date-released: 2026-12-24
+keywords:
+  - trajectory
+  - time series
+  - Fréchet distance
+  - similarity search
+  - FAISS
+  - JAX
+  - Numba

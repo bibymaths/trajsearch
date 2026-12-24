@@ -1,0 +1,50 @@
+{
+  "title": "trajsearch: trajectory search with FAISS retrieval and exact discrete Fréchet reranking",
+  "description": "trajsearch finds the trajectories in a large collection that are closest to a query. FAISS retrieves candidates from fixed-length embeddings, and the candidates are ranked by an exact distance: discrete Fréchet (NumPy reference, Numba and JAX kernels) or a pointwise comparison. Time courses can be compared in real time, as curves of points (time / time_scale, value / value_scale), so that the same pulse at different times is not a perfect match. Python package with a command-line interface.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "language": "eng",
+  "creators": [
+    {
+      "name": "Mishra, Abhinav",
+      "orcid": "0009-0005-3179-7408"
+    }
+  ],
+  "keywords": [
+    "trajectory",
+    "time series",
+    "time courses",
+    "Fréchet distance",
+    "similarity search",
+    "nearest neighbour search",
+    "FAISS",
+    "JAX",
+    "Numba",
+    "Python"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/bibymaths/trajsearch",
+      "relation": "isSupplementTo",
+      "resource_type": "software",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://pypi.org/project/trajsearch/",
+      "relation": "isIdenticalTo",
+      "resource_type": "software",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://bibymaths.github.io/trajsearch/",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-softwaredocumentation",
+      "scheme": "url"
+    }
+  ],
+  "references": [
+    "Eiter, Thomas; Mannila, Heikki (1994). Computing discrete Fréchet distance. Technical Report CD-TR 94/64, Christian Doppler Laboratory for Expert Systems, TU Vienna.",
+    "Douze, Matthijs et al. (2024). The Faiss library. arXiv:2401.08281. https://doi.org/10.48550/arXiv.2401.08281"
+  ]
+}

@@ -18,7 +18,8 @@ Time-aware search. Without the new arguments every call gives the same results a
 - Candidate retrieval in real time: with times, trajectories are interpolated onto one
   common grid over the range they share (or `embedding_times=`), never extrapolated.
   Trajectories that do not cover the grid are left out of the FAISS index and counted
-  (`n_excluded`, `excluded_rows`, `SearchResults.excluded`).
+  (`n_excluded`, `excluded_rows`, `SearchResults.excluded`). A warning names the
+  trajectories that limit the default grid when it is shorter than most trajectories span.
 - `value_scale=` in `fit` and `search`: divide values by a known noise level, one number
   or one per trajectory, so that distances are in units of noise.
 - `search(..., among=rows)`: compare only these rows (indices or a boolean mask), all

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -317,7 +318,7 @@ class TrajectorySearch:
             source = data if scale is None else self._scaled(data, scale)
             embeddings = self.embedding.fit_transform(source)
         else:
-            grid = self._make_retrieval_grid(parsed_times, lengths)
+            grid = self._make_retrieval_grid(parsed_times, lengths, label_array)
             rows, gridded = self._gridded(data, parsed_times, scale, grid)
             embeddings = self.embedding.fit_transform(gridded)
         index = build_index(
@@ -374,7 +375,7 @@ class TrajectorySearch:
         return np.asarray(data / factor, dtype=np.float32)
 
     def _make_retrieval_grid(
-        self, times: np.ndarray | list[np.ndarray], lengths: list[int]
+        self, times: np.ndarray | list[np.ndarray], lengths: list[int], labels: np.ndarray
     ) -> np.ndarray:
         if self.embedding_times is not None:
             return self.embedding_times
@@ -386,11 +387,26 @@ class TrajectorySearch:
         if length is None and all(np.array_equal(grid, times[0]) for grid in times):
             return times[0]
         start, end = shared_range(times)
+        starts = np.asarray([float(grid[0]) for grid in times])
+        ends = np.asarray([float(grid[-1]) for grid in times])
+        limits = (
+            f"{_describe(int(np.argmax(starts)), labels)} starts latest, at {start:g}, and "
+            f"{_describe(int(np.argmin(ends)), labels)} ends earliest, at {end:g}"
+        )
         if not start < end:
             raise ValueError(
-                f"the trajectories share no time range: the latest start ({start:g}) is not "
-                f"before the earliest end ({end:g}); pass embedding_times to choose a "
-                "retrieval grid, and trajectories that do not cover it are left out"
+                f"the trajectories share no time range: {limits}; pass embedding_times to "
+                "choose a retrieval grid, and trajectories that do not cover it are left out "
+                "and counted"
+            )
+        if end - start < float(np.median(ends - starts)):
+            warnings.warn(
+                f"candidate retrieval uses only {start:g} to {end:g}, the range all "
+                f"trajectories share, which is shorter than most of them span: {limits}; "
+                "pass embedding_times for a longer grid, and trajectories that do not cover "
+                "it are left out and counted",
+                UserWarning,
+                stacklevel=3,
             )
         return np.linspace(start, end, max(2, length or max(lengths)))
 

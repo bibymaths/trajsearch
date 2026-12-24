@@ -147,8 +147,12 @@ out of the FAISS index and counted: `engine.n_excluded`, `engine.excluded_rows`,
 `among=`. A query whose times do not cover the grid raises an error that suggests
 `among=`.
 
-If the trajectories share no range at all, `fit` raises an error; pass `embedding_times`
-to choose the grid. Rows that do not cover it are then left out.
+The default grid covers only the range that *all* trajectories share, so one short
+trajectory shortens it for every row. When the shared range is shorter than the median
+trajectory's span, `fit` warns and names the trajectories that start latest and end
+earliest. Pass `embedding_times` to use a longer grid; the rows that do not cover it are
+then left out and counted. If the trajectories share no range at all, `fit` raises an
+error that names the same trajectories.
 
 ## Searching chosen rows: `among`
 

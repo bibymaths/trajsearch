@@ -195,8 +195,10 @@ def test_explicit_grid_and_missing_range_are_left_out_and_counted() -> None:
 def test_no_shared_range_and_nothing_covering() -> None:
     early, late = np.arange(0.0, 60.0, 10.0), np.arange(100.0, 160.0, 10.0)
     engine = TrajectorySearch(faiss_index="flat", time_scale=30.0)
-    with pytest.raises(ValueError, match="share no time range"):
-        engine.fit([np.ones(6), np.ones(6)], times=[early, late])
+    with pytest.raises(ValueError, match="share no time range") as info:
+        engine.fit([np.ones(6), np.ones(6)], times=[early, late], labels=["a", "b"])
+    assert "trajectory 1 (label 'b') starts latest, at 100" in str(info.value)
+    assert "trajectory 0 (label 'a') ends earliest, at 50" in str(info.value)
     grid = np.linspace(0.0, 500.0, 10)
     with pytest.raises(ValueError, match="no trajectory covers"):
         TrajectorySearch(faiss_index="flat", time_scale=30.0, embedding_times=grid).fit(
@@ -212,6 +214,20 @@ def test_no_shared_range_and_nothing_covering() -> None:
         TrajectorySearch(embedding_times=[1.0])
     with pytest.raises(ValueError, match="embedding_times was given"):
         TrajectorySearch(faiss_index="flat", embedding_times=grid).fit(pulses())
+
+
+def test_one_short_trajectory_shrinking_the_grid_is_reported() -> None:
+    long = np.arange(0.0, 241.0, 15.0)
+    short = np.arange(0.0, 61.0, 15.0)
+    values = [smooth(60, long), smooth(180, long), smooth(60, short)]
+    engine = TrajectorySearch(faiss_index="flat", backend="numpy", time_scale=30.0)
+    with pytest.warns(UserWarning, match=r"uses only 0 to 60.*trajectory 2 \(label '2'\) ends"):
+        engine.fit(values, times=[long, long, short])
+    assert engine.retrieval_grid is not None and engine.retrieval_grid[-1] == 60.0
+    chosen = TrajectorySearch(
+        faiss_index="flat", backend="numpy", time_scale=30.0, embedding_times=long
+    ).fit(values, times=[long, long, short])
+    assert chosen.n_excluded == 1 and chosen.excluded_rows.tolist() == [2]
 
 
 def test_embedding_length_with_times_and_shared_grid() -> None:
@@ -439,6 +455,7 @@ def test_save_load_pointwise(tmp_path: Path) -> None:
 # --- 8. backends agree ---------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings("ignore:candidate retrieval uses only")
 @pytest.mark.parametrize("grids", ["shared", "per_trajectory"])
 def test_numpy_numba_jax_agree_with_times(grids: str) -> None:
     pytest.importorskip("numba")

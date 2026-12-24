@@ -17,6 +17,7 @@ nav = [
     { Architecture = "guide/architecture.md" },
     { "FAISS retrieval" = "guide/faiss.md" },
     { "Fréchet distance" = "guide/frechet.md" },
+    { "Time courses" = "guide/time-courses.md" },
     { "Large datasets" = "guide/large-datasets.md" },
     { Benchmarking = "guide/benchmarking.md" },
     { Plotting = "guide/plotting.md" },

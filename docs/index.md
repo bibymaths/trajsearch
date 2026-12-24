@@ -22,5 +22,8 @@ over millions of trajectories feasible; reranking ties the final order to the ex
 distance. The result is exact within the candidate pool, so candidate recall has to be
 measured for every dataset and preprocessing choice.
 
+By default only values are compared. For time courses, where *when* a response happens
+matters, pass the times and compare in real time: see [time courses](guide/time-courses.md).
+
 Start with the [quickstart](guide/quickstart.md), then read [concepts](guide/concepts.md)
 and [benchmarking](guide/benchmarking.md).

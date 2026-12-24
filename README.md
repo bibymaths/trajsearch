@@ -9,7 +9,7 @@
   <a href="https://pypi.org/project/trajsearch/"><img alt="PyPI" src="https://img.shields.io/pypi/v/trajsearch"></a>
   <a href="https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bibymaths/trajsearch/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://bibymaths.github.io/trajsearch/"><img alt="Documentation" src="https://img.shields.io/badge/docs-bibymaths.github.io%2Ftrajsearch-1f2a44"></a>
-  <img alt="Python 3.11 to 3.13" src="https://img.shields.io/badge/python-3.11%E2%80%933.13-3a8fd6">
+  <img alt="Python 3.11 to 3.14" src="https://img.shields.io/badge/python-3.11%E2%80%933.14-3a8fd6">
   <a href="https://github.com/bibymaths/trajsearch/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-c4692f"></a>
 </p>
 
@@ -41,7 +41,7 @@ nearest neighbours depends on your data and settings, so measure it with
 pip install trajsearch
 ```
 
-Python 3.11 to 3.13. This installs CPU FAISS (`faiss-cpu`), JAX, Numba, NumPy, pandas and
+Python 3.11 to 3.14. This installs CPU FAISS (`faiss-cpu`), JAX, Numba, NumPy, pandas and
 Matplotlib. For JAX on an NVIDIA GPU, install the CUDA 12 extra:
 
 ```bash
@@ -74,6 +74,25 @@ with different lengths, or a path to an `.npy` or `.npz` file. Queries are `(T,)
 `(T, D)`. `results.distances` holds exact Fréchet distances;
 `results.candidate_distances` holds the FAISS L2 scores that were used only to pick
 candidates.
+
+## Time courses
+
+By default only values are compared and time is ignored, so a pulse at 60 minutes and the
+same pulse at 180 minutes are a perfect match (Fréchet distance 0.0). Pass the times,
+and a `time_scale` that says how much time counts as much as one unit of value:
+
+```python
+t = np.arange(0.0, 300.0, 15.0)  # minutes
+engine = TrajectorySearch(faiss_index="flat", time_scale=30.0)
+engine.fit(time_courses, labels, times=t)  # one grid, or one per trajectory
+results = engine.search(query, k=5, times=t)
+results = engine.search(query, k=5, times=t, among=rows)  # exact, chosen rows only
+```
+
+The distance is then the discrete Fréchet distance on `(time / time_scale, value)`.
+`value_scale=` puts values in units of a known noise level, and `method="pointwise"`
+compares curves on a shared grid point by point (RMS and largest difference). See the
+[time courses guide](https://bibymaths.github.io/trajsearch/guide/time-courses/).
 
 ## Choosing an index
 

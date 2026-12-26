@@ -1,0 +1,112 @@
+{
+  "measurement_status": "measured",
+  "n_trajectories": 20000,
+  "length": 128,
+  "dimensions": 1,
+  "dtype": "float32",
+  "seed": 42,
+  "generation_seconds": 0.08267061016522348,
+  "index_build_seconds": 0.2056277699302882,
+  "estimated_memory": {
+    "raw_trajectories_bytes": 10240000,
+    "embedding_bytes": 10240000,
+    "faiss_index_bytes": 13440000,
+    "candidate_batch_bytes": 512000,
+    "approximate_total_bytes": 34432000,
+    "raw_trajectories_bytes_gib": 0.0095367431640625,
+    "embedding_bytes_gib": 0.0095367431640625,
+    "faiss_index_bytes_gib": 0.012516975402832031,
+    "candidate_batch_bytes_gib": 0.000476837158203125,
+    "approximate_total_bytes_gib": 0.032067298889160156
+  },
+  "index_memory_bytes_estimate": 13440000,
+  "hardware": {
+    "cpu": "x86_64",
+    "cpu_count": 96,
+    "gpu": "none detected"
+  },
+  "versions": {
+    "python": "3.13.18",
+    "faiss": "1.15.0",
+    "jax": "0.11.1",
+    "numba": "0.67.0"
+  },
+  "searches": [
+    {
+      "n_trajectories": 20000,
+      "length": 128,
+      "dimensions": 1,
+      "dtype": "float32",
+      "index": "hnsw",
+      "candidate_k": 500,
+      "candidate_count": 500,
+      "query_embedding_seconds": 0.0002277870662510395,
+      "faiss_retrieval_seconds": 0.013894609874114394,
+      "exact_reranking_compile_seconds": 0.2333909699227661,
+      "exact_reranking_seconds": 0.03327556513249874,
+      "end_to_end_search_seconds": 0.03465734492056072,
+      "queries_per_second": 28.853912562896383,
+      "backend": "jax"
+    },
+    {
+      "n_trajectories": 20000,
+      "length": 128,
+      "dimensions": 1,
+      "dtype": "float32",
+      "index": "hnsw",
+      "candidate_k": 1000,
+      "candidate_count": 1000,
+      "query_embedding_seconds": 5.192682147026062e-05,
+      "faiss_retrieval_seconds": 0.003313701832666993,
+      "exact_reranking_compile_seconds": 0.267444052034989,
+      "exact_reranking_seconds": 0.07314233691431582,
+      "end_to_end_search_seconds": 0.07488729804754257,
+      "queries_per_second": 13.35339938910795,
+      "backend": "jax"
+    },
+    {
+      "n_trajectories": 20000,
+      "length": 128,
+      "dimensions": 1,
+      "dtype": "float32",
+      "index": "hnsw",
+      "candidate_k": 2500,
+      "candidate_count": 2500,
+      "query_embedding_seconds": 6.727688014507294e-05,
+      "faiss_retrieval_seconds": 0.006909103132784367,
+      "exact_reranking_compile_seconds": 0.38288694410584867,
+      "exact_reranking_seconds": 0.18133500590920448,
+      "end_to_end_search_seconds": 0.1901449419092387,
+      "queries_per_second": 5.259145943925907,
+      "backend": "jax"
+    },
+    {
+      "n_trajectories": 20000,
+      "length": 128,
+      "dimensions": 1,
+      "dtype": "float32",
+      "index": "hnsw",
+      "candidate_k": 5000,
+      "candidate_count": 5000,
+      "query_embedding_seconds": 8.802488446235657e-05,
+      "faiss_retrieval_seconds": 0.014664563117548823,
+      "exact_reranking_compile_seconds": 0.9029100809711963,
+      "exact_reranking_seconds": 0.6545363110490143,
+      "end_to_end_search_seconds": 0.6678344118408859,
+      "queries_per_second": 1.4973771675578973,
+      "backend": "jax"
+    }
+  ],
+  "frechet_timings": {
+    "numpy_seconds": 2.551652732072398,
+    "numba_compile_seconds": 0.3533997309859842,
+    "numba_steady_seconds": 0.016563063021749258,
+    "jax_compile_seconds": 0.8473781989887357,
+    "jax_steady_seconds": 0.2140415129251778
+  },
+  "retrieval_quality": {
+    "status": "not measured",
+    "reason": "global exact comparison is intentionally disabled for large databases"
+  },
+  "note": "All reported timings are measured for this invocation; memory is an estimate."
+}

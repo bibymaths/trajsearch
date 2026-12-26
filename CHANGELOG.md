@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
 
 - Early-abandoning Fréchet rerank on the Numba backend; results unchanged.
 
+### Documentation
+
+- The benchmark figures in the README are from a 20,000-trajectory run with 0.2.1 and
+  replace the 5,000,000-trajectory figures of 0.1.0; raw output is in
+  `benchmarks/results/0.2.1/`. `benchmarks/numba_rerank.py` times the Numba rerank.
+
 ## 0.2.0 — 2026-12-24
 
 Time-aware search. Without the new arguments every call gives the same results as 0.1.0.

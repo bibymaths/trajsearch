@@ -128,44 +128,49 @@ trajsearch benchmark --n-trajectories 100000 --length 128 --output benchmark-res
 ## Benchmark
 
 `benchmarks/benchmark_5m.py` generates a random-walk dataset, builds the index and times
-retrieval and exact reranking. It writes JSON and CSV. The values below were measured on
-the machine described further down; memory figures are estimates.
+retrieval and exact reranking. It writes JSON and CSV. Its default is 5,000,000
+trajectories; the values below come from a smaller run with trajsearch 0.2.1, on the
+machine described further down. The raw output is in `benchmarks/results/0.2.1/`. Memory
+figures are estimates.
 
 ```bash
-python benchmarks/benchmark_5m.py --n-trajectories 5_000_000 --length 128 --output benchmark-results/5m
+python benchmarks/benchmark_5m.py --n-trajectories 20000 --length 128 --output benchmark-results/20k
 ```
 
-### 5M trajectories
+### 20,000 trajectories
 
-Configuration: 5,000,000 trajectories, length 128, one dimension, float32, seed 42, HNSW
-retrieval, JAX exact reranking, CPU only.
+Configuration: 20,000 trajectories, length 128, one dimension, float32, seed 42, HNSW
+retrieval (`hnsw_m=32`, `ef_search=128`), JAX exact reranking (the automatic choice), CPU
+only. The benchmark was run twice; both runs are shown as run 1 / run 2. The machine was
+shared (load average about 8), so differences between runs are large.
 
 | Stage | Measured time |
 |---|---:|
-| Synthetic data generation | 58.24 s |
-| HNSW index construction | 844.80 s (14.08 min) |
+| Synthetic data generation | 0.083 s / 0.081 s |
+| HNSW index construction | 0.19 s / 0.21 s |
 
 | Component | Estimated memory |
 |---|---:|
-| Raw trajectories | 2.38 GiB |
-| Embedding matrix | 2.38 GiB |
-| FAISS HNSW index | 3.13 GiB |
-| Candidate batch at k=5,000 | 0.00048 GiB |
-| Approximate total working memory | 7.90 GiB |
+| Raw trajectories | 9.77 MiB |
+| Embedding matrix | 9.77 MiB |
+| FAISS HNSW index | 12.82 MiB |
+| Candidate batch at k=5,000 | 0.49 MiB |
+| Approximate total working memory | 32.84 MiB |
 
 Actual resident memory depends on the allocator, FAISS internals, the JAX runtime and the
 operating system.
 
 ### Query latency
 
-Measured after index construction, with JAX compilation reported separately.
+Measured after index construction. The first JAX call for each candidate size includes
+compilation and is reported separately.
 
-| Candidate k | Embedding | FAISS retrieval | JAX compile | JAX reranking | End-to-end | Queries/s |
+| Candidate k | Embedding | FAISS retrieval | JAX first call | JAX reranking | End-to-end | Queries/s |
 |---:|---:|---:|---:|---:|---:|---:|
-| 500 | 0.167 ms | 13.49 ms | 0.241 s | 31.55 ms | 42.24 ms | 23.67 |
-| 1,000 | 0.132 ms | 10.34 ms | 0.576 s | 93.80 ms | 146.64 ms | 6.82 |
-| 2,500 | 0.174 ms | 60.12 ms | 0.606 s | 186.28 ms | 206.20 ms | 4.85 |
-| 5,000 | 0.102 ms | 43.19 ms | 1.303 s | 2.088 s | 862.16 ms | 1.16 |
+| 500 | 0.11 / 0.18 ms | 3.80 / 14.08 ms | 223 / 226 ms | 31.8 / 31.7 ms | 33.0 / 33.9 ms | 30.3 / 29.5 |
+| 1,000 | 0.05 / 0.06 ms | 1.96 / 3.52 ms | 255 / 256 ms | 73.1 / 71.8 ms | 75.0 / 92.8 ms | 13.3 / 10.8 |
+| 2,500 | 0.05 / 0.06 ms | 5.29 / 7.03 ms | 462 / 385 ms | 261.4 / 182.2 ms | 271.1 / 229.5 ms | 3.69 / 4.36 |
+| 5,000 | 0.06 / 0.07 ms | 14.04 / 14.84 ms | 1,032 / 698 ms | 730.6 / 577.8 ms | 843.9 / 673.1 ms | 1.19 / 1.49 |
 
 End-to-end is the latency a user sees. The component timings come from separate calls,
 so they do not add up to it: compilation state, caching, scheduling and allocation differ
@@ -173,24 +178,40 @@ between isolated calls and a full search.
 
 ### Fréchet backends
 
-Length-128 trajectories, a batch of 32 candidates, same machine.
+Length-128 trajectories, a batch of 32 candidates, same machine and runs.
 
-| Backend | First call (incl. compilation) | Steady state |
+| Backend | First call (incl. compilation or cache load) | Steady state |
 |---|---:|---:|
-| NumPy reference | 2.707 s | — |
-| Numba CPU | 2.721 s | 0.892 s |
-| JAX CPU | 3.461 s | 0.231 s |
+| NumPy reference | 2.556 s / 2.592 s | — |
+| Numba CPU | 0.420 s / 0.391 s | 0.0162 s / 0.0148 s |
+| JAX CPU | 0.987 s / 0.989 s | 0.197 s / 0.203 s |
+
+### Numba reranking, 0.2.0 and 0.2.1
+
+`benchmarks/numba_rerank.py`: 20,000 random walks of length 128, flat FAISS index,
+`backend="numba"`, k=10, median of seven queries after one warm-up search. 0.2.1 stops
+computing a candidate once it cannot be among the best k; every one of the 56 searches
+returned the same ids and distances in both versions. Below about ten times
+max(4k, 64, threads) candidates (960 here) the full computation runs as in 0.2.0.
+
+| Candidate k | 1-D, 0.2.0 | 1-D, 0.2.1 | 3-D, 0.2.0 | 3-D, 0.2.1 |
+|---:|---:|---:|---:|---:|
+| 500 | 3.1 ms | 2.9 ms | 5.5 ms | 5.4 ms |
+| 1,000 | 4.3 ms | 4.4 ms | 7.7 ms | 7.6 ms |
+| 2,500 | 8.6 ms | 6.9 ms | 14.6 ms | 12.7 ms |
+| 5,000 | 15.2 ms | 11.2 ms | 25.5 ms | 21.0 ms |
 
 ### Hardware and software
 
 AMD EPYC 7451, two sockets, 24 cores per socket, two threads per core (96 logical CPUs),
-128 MiB L3 in total, eight NUMA nodes, no GPU.
+no GPU.
 
 | Component | Version |
 |---|---|
-| Python | 3.11.12 |
+| trajsearch | 0.2.1 (0.2.0 for the comparison) |
+| Python | 3.13.18 |
 | FAISS | 1.15.0 |
-| JAX | 0.10.2 |
+| JAX | 0.11.1 |
 | Numba | 0.67.0 |
 
 ## Documentation

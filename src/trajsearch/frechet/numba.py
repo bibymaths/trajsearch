@@ -7,10 +7,11 @@ from collections.abc import Sequence
 import numpy as np
 
 try:
-    from numba import njit, prange
+    from numba import get_num_threads, njit, prange
 except ImportError:  # pragma: no cover - package dependency normally supplies this
     njit = None  # type: ignore[assignment]
     prange = range  # type: ignore[assignment,misc]
+    get_num_threads = None  # type: ignore[assignment]
 
 
 if njit is not None:
@@ -46,6 +47,49 @@ if njit is not None:
         output = np.empty(trajectories.shape[0], dtype=np.float64)
         for n in prange(trajectories.shape[0]):
             output[n] = _pair(query, trajectories[n])
+        return output
+
+    @njit(cache=True)
+    def _pair_bounded(query: np.ndarray, trajectory: np.ndarray, threshold: float) -> float:
+        # Same arithmetic as _pair, so unabandoned results are bit-identical. Every
+        # monotone coupling passes through each row, so the distance is at least the
+        # smallest value of any row: once a row's minimum exceeds the threshold the
+        # result does too, and +inf is returned. Strictly greater, not greater or
+        # equal, so a candidate that ties the threshold is still computed exactly.
+        previous = np.full(trajectory.shape[0], np.inf, dtype=np.float64)
+        current = np.empty(trajectory.shape[0], dtype=np.float64)
+        for i in range(query.shape[0]):
+            left = np.inf
+            row_min = np.inf
+            for j in range(trajectory.shape[0]):
+                total = 0.0
+                for d in range(query.shape[1]):
+                    delta = query[i, d] - trajectory[j, d]
+                    total += delta * delta
+                local = np.sqrt(total)
+                if i == 0 and j == 0:
+                    value = local
+                elif i == 0:
+                    value = max(left, local)
+                elif j == 0:
+                    value = max(previous[j], local)
+                else:
+                    predecessor = min(previous[j], previous[j - 1], left)
+                    value = max(predecessor, local)
+                current[j] = value
+                left = value
+                if value < row_min:
+                    row_min = value
+            if row_min > threshold:
+                return np.inf
+            previous, current = current, previous
+        return previous[-1]
+
+    @njit(cache=True, parallel=True)
+    def _batch_bounded(query: np.ndarray, trajectories: np.ndarray, threshold: float) -> np.ndarray:
+        output = np.empty(trajectories.shape[0], dtype=np.float64)
+        for n in prange(trajectories.shape[0]):
+            output[n] = _pair_bounded(query, trajectories[n], threshold)
         return output
 
     @njit(cache=True, parallel=True)
@@ -144,3 +188,89 @@ def frechet_numba_pairs(queries: np.ndarray, trajectories: np.ndarray) -> np.nda
     return np.asarray(
         _pairs(np.ascontiguousarray(q, dtype=np.float64), np.ascontiguousarray(x, dtype=np.float64))
     )
+
+
+def _kth_smallest(values: np.ndarray, k: int) -> float:
+    finite = values[np.isfinite(values)]
+    if len(finite) < k:
+        return float(np.inf)
+    return float(np.partition(finite, k - 1)[k - 1])
+
+
+def _seed_size(k: int) -> int:
+    threads = get_num_threads() if get_num_threads is not None else 1
+    return max(4 * k, 64, threads)
+
+
+# Below this many seed sizes of candidates the second parallel pass costs more than the
+# abandoned work saves (measured on 96 threads, length 128, 1-D and 3-D random walks),
+# so the full computation is used as before.
+_MIN_SEEDS = 10
+
+
+def _frechet_numba_topk(
+    query: np.ndarray,
+    trajectories: np.ndarray | Sequence[np.ndarray],
+    k: int,
+) -> np.ndarray:
+    """Exact distances where they can matter for the ``k`` best; ``+inf`` elsewhere.
+
+    Internal: used by `TrajectorySearch.search` on the Numba backend. Candidates are
+    taken in the given order (FAISS order, nearest first). A seed of the first
+    ``max(4k, 64, threads)`` is computed exactly, and its ``k``-th best distance is
+    the threshold for one parallel pass over the rest: a candidate whose distance
+    must exceed it is abandoned and reported as ``+inf``. Sequences of different
+    lengths are computed one by one with the threshold updated after each, as
+    0.2.0 computed them one by one. With fewer than ten seeds of candidates every
+    distance is computed in full, exactly as `frechet_numba` does.
+
+    A candidate at or below the threshold gets exactly the value `frechet_numba`
+    gives, and the threshold is never below the true ``k``-th best, so sorting by
+    ``(distance, index)`` and taking the first ``k`` gives the same matches, ties
+    included.
+
+    Args:
+        query: Query of shape ``(T,)`` or ``(T, D)``.
+        trajectories: Batch of shape ``(N, T')`` or ``(N, T', D)``, or a sequence of
+            arrays whose lengths may differ.
+        k: Number of best matches whose distances must be exact.
+
+    Returns:
+        Array of shape ``(N,)``.
+
+    Raises:
+        ImportError: If Numba is not installed.
+        ValueError: If ``k`` is not positive or dimensions do not match.
+    """
+    if njit is None:
+        raise ImportError("Numba is required for the numba backend")
+    if k < 1:
+        raise ValueError("k must be positive")
+    q = _canonical_query(query)
+    try:
+        array = np.asarray(trajectories)
+    except ValueError:
+        array = np.asarray(trajectories, dtype=object)
+    if array.ndim == 2 and array.dtype != object:
+        array = array[:, :, None]
+    if array.ndim != 3 or array.dtype == object:
+        items = [_canonical_query(item) for item in trajectories]
+        output = np.empty(len(items), dtype=np.float64)
+        threshold = float(np.inf)
+        for n, item in enumerate(items):
+            if item.shape[1] != q.shape[1]:
+                raise ValueError("trajectories have incompatible dimensions")
+            output[n] = _pair_bounded(q, item, threshold)
+            if n + 1 >= k:
+                threshold = _kth_smallest(output[: n + 1], k)
+        return output
+    x = np.ascontiguousarray(array, dtype=np.float64)
+    if x.shape[2] != q.shape[1] or x.shape[1] == 0:
+        raise ValueError("candidate trajectories have incompatible dimensions or length")
+    seed = _seed_size(k)
+    if len(x) < _MIN_SEEDS * seed:
+        return _batch(q, x) if len(x) > 1 else np.asarray([_pair(q, item) for item in x])
+    output = np.empty(len(x), dtype=np.float64)
+    output[:seed] = _batch_bounded(q, x[:seed], np.inf)
+    output[seed:] = _batch_bounded(q, x[seed:], _kth_smallest(output[:seed], k))
+    return output

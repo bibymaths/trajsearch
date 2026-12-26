@@ -66,3 +66,72 @@ def test_invalid_frechet_inputs() -> None:
         frechet_numba(np.ones((2, 2)), np.ones((2, 3)))
     with pytest.raises(ValueError):
         frechet_numpy(np.ones((2, 2)), np.ones((2, 3)))
+
+
+# --- 0.2.1: early-abandoning Numba kernel (internal) ----------------------------------
+
+
+def test_bounded_kernel_with_infinite_threshold_equals_reference() -> None:
+    pytest.importorskip("numba")
+    from trajsearch.frechet.numba import _pair_bounded
+
+    rng = np.random.default_rng(21)
+    for _ in range(25):
+        dimensions = int(rng.integers(1, 4))
+        q = rng.normal(size=(int(rng.integers(1, 30)), dimensions))
+        x = rng.normal(size=(int(rng.integers(1, 30)), dimensions))
+        assert _pair_bounded(q, x, np.inf) == pytest.approx(frechet_numpy(q, x), rel=1e-12)
+        assert _pair_bounded(q, x, np.inf) == frechet_numba(q, x)
+
+
+def test_bounded_kernel_abandons_only_above_the_threshold() -> None:
+    pytest.importorskip("numba")
+    from trajsearch.frechet.numba import _pair_bounded
+
+    rng = np.random.default_rng(22)
+    for _ in range(200):
+        q = np.cumsum(rng.normal(size=(20, 1)), axis=0)
+        x = np.cumsum(rng.normal(size=(24, 1)), axis=0)
+        exact = frechet_numba(q, x)
+        threshold = float(rng.uniform(0.0, 2.0 * exact + 1e-9))
+        bounded = _pair_bounded(q, x, threshold)
+        if exact <= threshold:
+            assert bounded == exact  # never abandoned at or below the threshold
+        else:
+            assert bounded == exact or bounded == np.inf
+        assert _pair_bounded(q, x, exact) == exact  # a tie is computed exactly
+
+
+def test_topk_helper_matches_full_computation_on_the_best_k() -> None:
+    pytest.importorskip("numba")
+    from trajsearch.frechet.numba import _MIN_SEEDS, _frechet_numba_topk, _seed_size
+
+    rng = np.random.default_rng(23)
+    q = np.cumsum(rng.normal(size=(30, 2)), axis=0)
+    count = _MIN_SEEDS * _seed_size(3) + 50  # large enough to abandon for small k
+    x = np.cumsum(rng.normal(size=(count, 30, 2)), axis=1)
+    full = frechet_numba(q, x)
+    ids = np.arange(count)
+    abandoned = 0
+    for k in (1, 3, 50, count - 1, count, count + 10):
+        values = _frechet_numba_topk(q, x, k)
+        np.testing.assert_array_equal(np.lexsort((ids, values))[:k], np.lexsort((ids, full))[:k])
+        finite = np.isfinite(values)
+        np.testing.assert_array_equal(values[finite], full[finite])
+        abandoned += int((~finite).sum())
+    assert abandoned > 0  # the abandoning path really ran
+    small = _frechet_numba_topk(q, x[:20], 3)  # below the cutoff: full computation
+    np.testing.assert_array_equal(small, full[:20])
+    np.testing.assert_array_equal(_frechet_numba_topk(q, x[:1], 1), full[:1])
+    ragged = [x[i, : 10 + i % 15] for i in range(60)]
+    values = _frechet_numba_topk(q, ragged, 4)
+    reference = np.asarray([frechet_numba(q, item) for item in ragged])
+    np.testing.assert_array_equal(
+        np.lexsort((np.arange(60), values))[:4], np.lexsort((np.arange(60), reference))[:4]
+    )
+    with pytest.raises(ValueError):
+        _frechet_numba_topk(q, x, 0)
+    with pytest.raises(ValueError):
+        _frechet_numba_topk(q, np.ones((3, 30, 3)), 1)
+    with pytest.raises(ValueError):
+        _frechet_numba_topk(q, [np.ones((30, 3))], 1)

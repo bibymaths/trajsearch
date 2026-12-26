@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.2.1 — 2026-12-27
+
+### Fixed
+
+- PCA embedding indexed only the fitting sample when N > pca_sample_size.
+  An index fitted or saved that way with 0.1.0 or 0.2.0 holds the wrong rows, so fit it
+  again; loading does not repair it.
+- HNSW efSearch no longer stays raised after a large candidate_k.
+
+### Performance
+
+- Early-abandoning Fréchet rerank on the Numba backend; results unchanged.
+
 ## 0.2.0 — 2026-12-24
 
 Time-aware search. Without the new arguments every call gives the same results as 0.1.0.

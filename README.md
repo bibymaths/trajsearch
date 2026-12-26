@@ -111,7 +111,9 @@ print(report["recall_at_k"])
 ```
 
 `evaluate_retrieval` computes the exact distance from each validation query to every
-trajectory with the NumPy reference, so run it on a subset of the database.
+trajectory with the NumPy reference, so run it on a subset of the database. Recall
+depends on `candidate_k` relative to the number of trajectories `N`, so check it with
+`evaluate_retrieval` at the size you deploy.
 
 ## Command line
 

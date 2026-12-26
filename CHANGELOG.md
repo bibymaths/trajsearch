@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
 
 - Early-abandoning Fréchet rerank on the Numba backend; results unchanged.
 
+### Security
+
+- `uv.lock` updates Pillow, a dependency of Matplotlib, from 12.3.0 to 13.0.0 for
+  Dependabot alerts on 12.3.0. This affects development and CI; the package does not pin
+  Pillow.
+
 ### Documentation
 
 - The benchmark figures in the README are from a 20,000-trajectory run with 0.2.1 and

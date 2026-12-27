@@ -35,7 +35,10 @@ def test_exact_benchmark_smoke(tmp_path: Path) -> None:
         assert row["status"] in {"measured", "not available"}
         if row["method"].startswith("faiss"):
             assert row["candidate_k"] in {50, 300}
-            assert row["exact_evaluations_per_query"] == row["candidate_k"]
+            # HNSW, built with threads, may return a few fewer rows than asked for
+            assert row["exact_evaluations_per_query"] <= row["candidate_k"]
+            if row["method"] == "faiss-flat":
+                assert row["exact_evaluations_per_query"] == row["candidate_k"]
         if row["status"] == "measured":
             assert 0.0 <= row["recall_mean"] <= 1.0
             assert row["distance_ratio_mean"] >= 1.0 - 1e-9
@@ -46,8 +49,12 @@ def test_exact_benchmark_smoke(tmp_path: Path) -> None:
             assert row["exact_recall_mean"] == 1.0
             assert row["distance_ratio_max"] == pytest.approx(1.0)
             assert row["exact_evaluations_per_query"] == 300
-        if row["method"].startswith("faiss") and row["candidate_k"] == 300:
+        if row["method"] == "faiss-flat" and row["candidate_k"] == 300:
             assert row["recall_mean"] == 1.0  # every row was reranked
+        if row["method"] == "exact":
+            assert row["status"] == "measured"
+            assert row["recall_mean"] == 1.0 and row["max_distance_mismatch"] == 0.0
+            assert 0 < row["exact_evaluations_per_query"] <= 300
 
     saved = json.loads((tmp_path / "exact_vs_faiss.json").read_text(encoding="utf-8"))
     assert len(saved["rows"]) == len(rows)

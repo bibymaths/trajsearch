@@ -20,20 +20,24 @@ class SearchResults:
             discrete Fréchet distance for ``"frechet"``, the root mean square
             difference for ``"pointwise"``.
         candidate_indices: Row indices of every candidate, in FAISS order (or in
-            row order when ``retrieval`` is ``"among"``).
+            row order when ``retrieval`` is ``"among"`` or ``"exact"``; for
+            ``"exact"`` these are the rows whose distance was computed).
         candidate_distances: Squared L2 distances FAISS reported in embedding space.
             These rank candidates only; they are not exact distances. ``NaN`` when
-            ``retrieval`` is ``"among"``, because FAISS was not used.
+            ``retrieval`` is ``"among"`` or ``"exact"``.
         backend: Exact backend that computed ``distances``.
         query_index: Position of the query in a batch, if any.
         method: ``"frechet"`` or ``"pointwise"``.
         max_differences: For ``"pointwise"``, the largest difference at any time
             point of each top match; ``None`` for ``"frechet"``.
         retrieval: ``"faiss"`` when candidates came from the index, ``"among"`` when
-            every row passed to ``among`` was compared exactly.
+            every row passed to ``among`` was compared exactly, ``"exact"`` for
+            ``search(..., mode="exact")``.
         excluded: Database rows FAISS could not return because their time range
             does not cover the retrieval grid (always ``0`` without times or with
             ``among``).
+        exact_evaluations: With ``mode="exact"``, how many rows had their distance
+            computed (the others were ruled out by lower bounds); ``None`` otherwise.
     """
 
     indices: np.ndarray
@@ -47,6 +51,7 @@ class SearchResults:
     max_differences: np.ndarray | None = None
     retrieval: str = "faiss"
     excluded: int = 0
+    exact_evaluations: int | None = None
 
     def __post_init__(self) -> None:
         self.indices = np.asarray(self.indices, dtype=np.int64)
@@ -89,6 +94,8 @@ class SearchResults:
                 "excluded": self.excluded,
             }
         )
+        if self.exact_evaluations is not None:
+            result["exact_evaluations"] = self.exact_evaluations
         return result
 
     def to_dataframe(self) -> Any:

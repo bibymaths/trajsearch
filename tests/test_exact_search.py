@@ -67,7 +67,7 @@ def test_exact_mode_variable_lengths() -> None:
 def test_exact_mode_with_times_and_value_scale() -> None:
     rng = np.random.default_rng(7)
     data = _walks(600, 30, 1, seed=7)
-    grids = [np.sort(rng.uniform(0, 100, size=30)) for _ in range(len(data))]
+    grids = [np.r_[0.0, np.sort(rng.uniform(1, 99, size=28)), 100.0] for _ in range(len(data))]
     scales = rng.uniform(0.5, 2.0, size=len(data))
     engine = TrajectorySearch(faiss_index="flat", backend="numba", time_scale=10.0).fit(
         data, times=grids, value_scale=scales

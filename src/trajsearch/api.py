@@ -802,7 +802,7 @@ class TrajectorySearch:
         *,
         n_pivots: int = 16,
         n_point_pivots: int = 16,
-        simplify_stride: int = 8,
+        simplify_stride: int = 1,
     ) -> TrajectorySearch:
         """Build the lower bounds that ``search(..., mode="exact")`` prunes with.
 
@@ -818,7 +818,8 @@ class TrajectorySearch:
                 (0 disables it).
             n_point_pivots: Points for the nearest-vertex bound (0 disables it).
             simplify_stride: Keep every ``simplify_stride``-th point for the
-                simplification bound (1 disables it).
+                simplification bound (1, the default, disables it: on random walks
+                of length 128 it never improved on the cheaper bounds).
 
         Returns:
             The engine itself.

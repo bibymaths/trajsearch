@@ -27,8 +27,7 @@ computing their distance:
 3. A table of exact distances from every row to a few reference rows gives one more
    bound per row, by the triangle inequality.
 4. The remaining rows are taken in order of their bound. A row whose bound exceeds the
-   threshold is skipped, and so is every row after it. A coarse copy of each curve gives
-   a tighter bound before the full distance is computed. The Numba kernel stops a
+   threshold is skipped, and so is every row after it. The Numba kernel stops a
    distance as soon as it must exceed the threshold, and the threshold falls as better
    rows are found.
 
@@ -43,13 +42,14 @@ The first exact search after `fit` or `load` builds the bounds, or call
 `prepare_exact` to choose the settings and pay that cost up front:
 
 ```python
-engine.prepare_exact(n_pivots=16, n_point_pivots=16, simplify_stride=8)
+engine.prepare_exact(n_pivots=16, n_point_pivots=16)
 ```
 
 The bounds hold a float64 copy of the trajectories (with times and value scales
 applied, as they are compared), a few numbers per row, and a table of `n_pivots`
 exact distances per row, which takes `n_pivots * N` distance computations to build.
-They are not saved; `load` rebuilds them on the first exact search, with the same
+`simplify_stride` (off by default) adds a bound from coarse copies of the curves; on
+random walks it never improved on the others. They are not saved; `load` rebuilds them on the first exact search, with the same
 result for the same `random_state`.
 
 ## Limits

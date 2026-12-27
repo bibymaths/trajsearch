@@ -25,6 +25,12 @@ from trajsearch import (
 
 ::: trajsearch.BatchSearchResults
 
+## Lower bounds
+
+Used by `search(..., mode="exact")`; see [Exact search](../guide/exact-search.md).
+
+::: trajsearch.bounds
+
 ## Fréchet distance
 
 ::: trajsearch.frechet_numpy

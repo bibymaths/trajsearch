@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.2.1 — 2026-12-27
+
+### Fixed
+
+- PCA embedding indexed only the fitting sample when N > pca_sample_size.
+  An index fitted or saved that way with 0.1.0 or 0.2.0 holds the wrong rows, so fit it
+  again; loading does not repair it.
+- HNSW efSearch no longer stays raised after a large candidate_k.
+
+### Performance
+
+- Early-abandoning Fréchet rerank on the Numba backend; results unchanged.
+
+### Security
+
+- `uv.lock` updates Pillow, a dependency of Matplotlib, from 12.3.0 to 13.0.0 for
+  Dependabot alerts on 12.3.0. This affects development and CI; the package does not pin
+  Pillow.
+
+### Documentation
+
+- The benchmark figures in the README are from a 20,000-trajectory run with 0.2.1 and
+  replace the 5,000,000-trajectory figures of 0.1.0; raw output is in
+  `benchmarks/results/0.2.1/`. `benchmarks/numba_rerank.py` times the Numba rerank.
+
 ## 0.2.0 — 2026-12-24
 
 Time-aware search. Without the new arguments every call gives the same results as 0.1.0.

@@ -129,10 +129,9 @@ def run_benchmark(
     rows: list[dict[str, Any]] = []
     for candidate_k in candidate_sizes:
         query_embedding, embedding_seconds = _timed(lambda: engine.embedding.transform([query]))
-        engine._prepare_search(min(candidate_k, n_trajectories))
         (_faiss_distances, faiss_indices), faiss_seconds = _timed(
-            lambda candidate_k=candidate_k, query_embedding=query_embedding: engine.index.search(
-                query_embedding, candidate_k
+            lambda candidate_k=candidate_k, query_embedding=query_embedding: engine._index_search(
+                query_embedding, min(candidate_k, n_trajectories)
             )
         )
         valid_ids = np.asarray(faiss_indices[0], dtype=np.int64)

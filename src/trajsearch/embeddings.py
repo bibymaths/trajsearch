@@ -116,7 +116,9 @@ class EmbeddingTransformer:
             if components < 1 or components > max_components:
                 raise ValueError(f"pca_components must be between 1 and {max_components}")
             self.pca_components_ = vt[:components].astype(np.float32)
-            features = centered @ self.pca_components_.T
+            # Project every row with the fitted state, as transform() does: PCA is
+            # fitted on the sample, but the index must hold all N rows.
+            features = (features - self.pca_mean_) @ self.pca_components_.T
         return np.ascontiguousarray(features, dtype=np.float32)
 
     def transform(self, trajectories: np.ndarray | list[np.ndarray]) -> np.ndarray:

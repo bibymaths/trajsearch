@@ -21,8 +21,8 @@ identifiers:
 repository-code: "https://github.com/bibymaths/trajsearch"
 url: "https://bibymaths.github.io/trajsearch/"
 license: MIT
-version: 0.2.0
-date-released: 2026-12-24
+version: 0.2.1
+date-released: 2026-12-27
 keywords:
   - trajectory
   - time series

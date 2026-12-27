@@ -17,6 +17,7 @@ from .frechet import (
     frechet_numba,
     frechet_numpy,
 )
+from .frechet.numba import _frechet_numba_topk
 from .index import build_index, load_faiss_index, save_faiss_index
 from .pointwise import pointwise_differences
 from .results import BatchSearchResults, SearchResults
@@ -473,10 +474,21 @@ class TrajectorySearch:
             raise ValueError(f"unknown backend: {backend}")
         return np.atleast_1d(np.asarray(values, dtype=np.float64))
 
-    def _prepare_search(self, requested: int) -> None:
-        """Ensure HNSW can return the requested candidate count."""
+    def _index_search(self, embedded: np.ndarray, requested: int) -> Any:
+        """Search FAISS for ``requested`` neighbours.
+
+        HNSW needs ``efSearch >= requested`` to return that many candidates. It is
+        raised for this one search only and restored afterwards, so a large
+        ``candidate_k`` does not slow every later query.
+        """
         if self.index_config.kind == "hnsw" and hasattr(self.index, "hnsw"):
-            self.index.hnsw.efSearch = max(self.index.hnsw.efSearch, requested)
+            configured = self.index.hnsw.efSearch
+            self.index.hnsw.efSearch = max(configured, requested)
+            try:
+                return self.index.search(embedded, requested)
+            finally:
+                self.index.hnsw.efSearch = configured
+        return self.index.search(embedded, requested)
 
     @property
     def _plain(self) -> bool:
@@ -542,8 +554,14 @@ class TrajectorySearch:
         scale: float | None,
         rows: np.ndarray | None,
         backend: str,
+        top_k: int | None = None,
     ) -> tuple[np.ndarray, np.ndarray | None]:
-        """Exact distances from the query to ``rows`` (all rows when ``None``)."""
+        """Exact distances from the query to ``rows`` (all rows when ``None``).
+
+        With ``top_k`` on the plain Fréchet path and the Numba backend, candidates
+        that cannot be among the ``top_k`` best are abandoned early and given
+        ``+inf``; the ``top_k`` best by ``(distance, row)`` are unchanged.
+        """
         assert self.trajectories is not None
         if self.method == "pointwise":
             selected = np.arange(len(self.trajectories)) if rows is None else rows
@@ -559,6 +577,8 @@ class TrajectorySearch:
                 if self.variable_length
                 else self.trajectories[rows]
             )
+            if backend == "numba" and top_k is not None and len(rows) > top_k:
+                return _frechet_numba_topk(query, candidate_data, top_k), None
             return self._exact(query, candidate_data, backend), None
         selected = np.arange(len(self.trajectories)) if rows is None else rows
         q = self._query_points(query, times, scale, with_time=True)
@@ -632,7 +652,6 @@ class TrajectorySearch:
             len(self.trajectories) if self.retrieval_rows is None else len(self.retrieval_rows)
         )
         requested = min(requested_k, indexed)
-        self._prepare_search(requested)
         if self.times is None:
             values = query if scale is None else (query / scale).astype(np.float32)
             embedded = self.embedding.transform([values])
@@ -650,7 +669,7 @@ class TrajectorySearch:
                 values = values / scale
             gridded = interpolate(values, times, grid)[None].astype(np.float32)
             embedded = self.embedding.transform(gridded)
-        faiss_distances, faiss_indices = self.index.search(embedded, requested)
+        faiss_distances, faiss_indices = self._index_search(embedded, requested)
         candidate_ids = np.asarray(faiss_indices[0], dtype=np.int64)
         candidate_faiss = np.asarray(faiss_distances[0], dtype=np.float64)
         valid = candidate_ids >= 0
@@ -734,7 +753,9 @@ class TrajectorySearch:
             )
             retrieval, excluded = "faiss", self.n_excluded
         backend = self._select_backend() if self.method == "frechet" else "numpy"
-        exact, largest = self._exact_rows(q, q_times, q_scale, candidate_ids, backend)
+        exact, largest = self._exact_rows(
+            q, q_times, q_scale, candidate_ids, backend, top_k=k if among is None else None
+        )
         order = np.lexsort((candidate_ids, exact))
         top = order[: min(k, len(order))]
         return SearchResults(

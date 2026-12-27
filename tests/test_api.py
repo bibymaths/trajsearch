@@ -132,3 +132,134 @@ def test_memory_and_file_input(tmp_path) -> None:
         estimate_memory(0, 2)
     with pytest.raises(ValueError):
         estimate_memory(2, 2, embedding="pca")
+
+
+# --- 0.2.1 fixes ----------------------------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+DATA = Path(__file__).parent / "data"
+
+
+def walks(n: int, length: int, dimensions: int = 1, seed: int = 0) -> np.ndarray:
+    steps = np.random.default_rng(seed).normal(size=(n, length, dimensions))
+    return np.cumsum(steps, axis=1).astype(np.float32)
+
+
+def test_pca_index_holds_every_row_and_finds_each_row_itself() -> None:
+    data = walks(300, 20)[:, :, 0]
+    engine = TrajectorySearch(
+        faiss_index="flat", embedding="pca", pca_sample_size=100, backend="numpy", candidate_k=5
+    ).fit(data)
+    assert engine.index.ntotal == 300
+    for row in (0, 99, 100, 150, 250, 299):
+        result = engine.search(data[row], k=1)
+        assert result.indices.tolist() == [row]
+        assert result.distances[0] == 0.0
+
+
+def test_hnsw_ef_search_is_restored_after_a_large_candidate_k() -> None:
+    data = walks(2500, 16)
+    engine = TrajectorySearch(faiss_index="hnsw", backend="numpy", candidate_k=20, ef_search=64)
+    engine.fit(data)
+    assert engine.index.hnsw.efSearch == 64
+    large = engine.search(data[3], k=5, candidate_k=2000)
+    assert len(large.candidate_indices) == 2000  # it was raised for that search
+    assert engine.index.hnsw.efSearch == 64
+    engine.evaluate_retrieval(data[:1], k=2, candidate_sizes=(1500,))
+    assert engine.index.hnsw.efSearch == 64
+    fresh = TrajectorySearch(faiss_index="hnsw", backend="numpy", candidate_k=20, ef_search=64)
+    fresh.fit(data)
+    for row in (7, 42):
+        after, expected = engine.search(data[row] + 0.1, k=5), fresh.search(data[row] + 0.1, k=5)
+        np.testing.assert_array_equal(after.indices, expected.indices)
+        np.testing.assert_array_equal(after.candidate_indices, expected.candidate_indices)
+        np.testing.assert_array_equal(after.distances, expected.distances)
+
+
+def reference_numba_search(engine: TrajectorySearch, query: np.ndarray, k: int):
+    """0.2.0 path: every FAISS candidate computed exactly with frechet_numba."""
+    from trajsearch import frechet_numba
+    from trajsearch.frechet.numba import _frechet_numba_topk
+
+    result = engine.search(query, k=k)
+    ids = result.candidate_indices
+    exact = np.atleast_1d(np.asarray(frechet_numba(query, engine.trajectories[ids]), dtype=float))
+    order = np.lexsort((ids, exact))[:k]
+    abandoned = int(np.isinf(_frechet_numba_topk(query, engine.trajectories[ids], k)).sum())
+    return result, ids[order], exact[order], abandoned
+
+
+@pytest.mark.parametrize("dimensions", [1, 3])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("k", [1, 5, 25])
+def test_early_abandoning_numba_rerank_gives_the_same_matches(dimensions, seed, k) -> None:
+    pytest.importorskip("numba")
+    data = walks(2000, 64, dimensions, seed)
+    # 1500 candidates: above the cutoff (ten seeds of max(4k, 64, threads)) on 4 to 96
+    # threads, so the abandoning path runs.
+    engine = TrajectorySearch(faiss_index="flat", backend="numba", candidate_k=1500).fit(data)
+    rng = np.random.default_rng(100 + seed)
+    abandoned = 0
+    for row in rng.choice(2000, size=3, replace=False):
+        query = data[row] + rng.normal(scale=0.3, size=data[row].shape).astype(np.float32)
+        result, ids, distances, skipped = reference_numba_search(engine, query, k)
+        np.testing.assert_array_equal(result.indices, ids)
+        np.testing.assert_allclose(result.distances, distances, rtol=1e-12, atol=0)
+        abandoned += skipped
+    assert abandoned > 0
+
+
+def test_early_abandoning_keeps_ties_in_row_order() -> None:
+    pytest.importorskip("numba")
+    base = walks(400, 32, seed=4)
+    data = np.concatenate([base, base, base])  # every distance appears three times
+    engine = TrajectorySearch(faiss_index="flat", backend="numba", candidate_k=1200).fit(data)
+    abandoned = 0
+    for k in (1, 2, 3, 4, 7, 10):
+        result, ids, distances, skipped = reference_numba_search(engine, base[9] + 0.05, k)
+        np.testing.assert_array_equal(result.indices, ids)
+        np.testing.assert_array_equal(result.distances, distances)
+        abandoned += skipped
+    assert abandoned > 0
+    assert result.indices[:3].tolist() == [9, 409, 809]
+
+
+def test_early_abandoning_variable_lengths() -> None:
+    pytest.importorskip("numba")
+    rng = np.random.default_rng(6)
+    data = [np.cumsum(rng.normal(size=int(n))) for n in rng.integers(20, 40, size=120)]
+    engine = TrajectorySearch(faiss_index="flat", backend="numba", candidate_k=120).fit(data)
+    from trajsearch import frechet_numba
+
+    result = engine.search(data[11], k=4)
+    ids = result.candidate_indices
+    exact = np.asarray(frechet_numba(data[11], [engine.trajectories[int(i)] for i in ids]))
+    order = np.lexsort((ids, exact))[:4]
+    np.testing.assert_array_equal(result.indices, ids[order])
+    np.testing.assert_array_equal(result.distances, exact[order])
+
+
+@pytest.mark.parametrize("resave", [False, True])
+def test_models_saved_by_0_2_0_load_and_give_the_same_results(tmp_path, resave) -> None:
+    golden = json.loads((DATA / "golden_0.2.0_models.json").read_text(encoding="utf-8"))
+    x = np.load(DATA / "golden_0.2.0_pca_input.npy")
+    for name, expected_results in golden.items():
+        engine = TrajectorySearch.load(DATA / f"index-0.2.0-{name}")
+        if resave:  # saved again by this version, then loaded
+            engine = TrajectorySearch.load(engine.save(tmp_path / name))
+        for row, expected in zip((0, 5, 17), expected_results, strict=True):
+            if name == "timed-flat":
+                times = engine.times[row]
+                query = np.ravel(engine.trajectories[row]) + 0.01
+                got = engine.search(query, k=5, times=times, value_scale=1.0)
+            elif name == "pointwise-flat":
+                got = engine.search(x[row] + 0.01, k=5, times=engine.times)
+            else:
+                got = engine.search(x[row] + 0.01, k=5)
+            got_dict = got.to_dict()
+            for key in ("indices", "labels", "candidate_indices", "backend", "method"):
+                assert got_dict[key] == expected[key], (name, key)
+            for key in ("frechet_distances", "rms_differences", "max_differences"):
+                if key in expected:
+                    np.testing.assert_allclose(got_dict[key], expected[key], rtol=1e-12)

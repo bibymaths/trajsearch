@@ -11,10 +11,12 @@ pytest.importorskip("numba")
 
 from trajsearch.frechet._decider import (  # noqa: E402
     _close_bits,
+    _close_bits_fast,
     _close_bits_sorted_1d,
     _decide_bitparallel,
     _decide_bits,
     _decide_reference,
+    _square_threshold,
 )
 from trajsearch.frechet.numba import _pair  # noqa: E402
 from trajsearch.frechet.numpy import frechet_numpy  # noqa: E402
@@ -28,15 +30,17 @@ def _walk(rng: np.random.Generator, length: int, dims: int) -> np.ndarray:
 
 def _decisions(query: np.ndarray, trajectory: np.ndarray, delta: float) -> list[bool]:
     columns = trajectory.shape[0]
+    bits = _close_bits(query, trajectory, delta)
+    assert np.array_equal(_close_bits_fast(query, trajectory, delta), bits)
     found = [
         bool(_decide_reference(query, trajectory, delta)),
         bool(_decide_bitparallel(query, trajectory, delta)),
-        bool(_decide_bits(_close_bits(query, trajectory, delta), columns)),
+        bool(_decide_bits(bits, columns)),
     ]
     if query.shape[1] == 1:
         order = np.argsort(trajectory[:, 0])
         close = _close_bits_sorted_1d(query, trajectory, order, delta)
-        assert np.array_equal(close, _close_bits(query, trajectory, delta))
+        assert np.array_equal(close, bits)
         found.append(bool(_decide_bits(close, columns)))
     return found
 
@@ -90,3 +94,12 @@ def test_all_close_and_none_close() -> None:
         query, trajectory = _walk(rng, rows, 3), _walk(rng, columns, 3)
         assert all(_decisions(query, trajectory, 1e9))
         assert not any(_decisions(query + 1e6, trajectory, 1.0))
+
+
+def test_square_threshold_is_the_largest_square_below_delta() -> None:
+    rng = np.random.default_rng(50)
+    for delta in [0.0, 5e-324, 1.0, 2.0, 1e-300, 1e150, *rng.uniform(0, 100, size=2000)]:
+        limit = _square_threshold(float(delta))
+        assert limit >= 0.0
+        assert np.sqrt(limit) <= delta
+        assert np.sqrt(np.nextafter(limit, np.inf)) > delta

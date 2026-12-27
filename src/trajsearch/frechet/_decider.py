@@ -111,6 +111,46 @@ if njit is not None:
         return output
 
     @njit(cache=True)  # type: ignore[untyped-decorator]
+    def _square_threshold(delta: float) -> float:
+        # The largest float64 x >= 0 with np.sqrt(x) <= delta. np.sqrt is correctly
+        # rounded, hence monotone, so {x >= 0 : sqrt(x) <= delta} is [0, t] and
+        # ``sqrt(total) <= delta`` is exactly ``total <= t``: no sqrt per cell.
+        x = delta * delta
+        while x > 0.0 and np.sqrt(x) > delta:
+            x = np.nextafter(x, -np.inf)
+        while np.sqrt(np.nextafter(x, np.inf)) <= delta:
+            x = np.nextafter(x, np.inf)
+        return x
+
+    @njit(cache=True)  # type: ignore[untyped-decorator]
+    def _close_bits_fast(query: np.ndarray, trajectory: np.ndarray, delta: float) -> np.ndarray:
+        # The same bits as _close_bits from a vectorisable pass: squared distances of a
+        # whole row are summed per dimension in _pair's order (0.0 + d0^2 + d1^2 ...)
+        # over a transposed copy, compared with _square_threshold(delta), and packed
+        # without branches.
+        rows, columns = query.shape[0], trajectory.shape[0]
+        words = (columns + 63) >> 6
+        limit = _square_threshold(delta)
+        points = np.ascontiguousarray(trajectory.T)
+        totals = np.empty(columns, dtype=np.float64)
+        output = np.zeros((rows, words), dtype=np.uint64)
+        for i in range(rows):
+            totals[:] = 0.0
+            for d in range(query.shape[1]):
+                value = query[i, d]
+                for j in range(columns):
+                    diff = value - points[d, j]
+                    totals[j] += diff * diff
+            for w in range(words):
+                start = w << 6
+                stop = min(start + 64, columns)
+                acc = _ZERO
+                for j in range(start, stop):
+                    acc |= np.uint64(totals[j] <= limit) << np.uint64(j - start)
+                output[i, w] = acc
+        return output
+
+    @njit(cache=True)  # type: ignore[untyped-decorator]
     def _close_bits_sorted_1d(
         query: np.ndarray, trajectory: np.ndarray, order: np.ndarray, delta: float
     ) -> np.ndarray:

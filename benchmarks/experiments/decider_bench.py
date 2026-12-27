@@ -15,6 +15,8 @@ Methods:
 * ``fused``: `_decide_bitparallel`, the bit DP fused with a lazy distance pass.
 * ``bits``: `_close_bits` (full distance pass into bits) + `_decide_bits` (bit DP),
   also reported separately as ``build`` and ``dp``.
+* ``fast``: `_close_bits_fast` (the same bits from a vectorisable pass comparing
+  squared distances with an exactly equivalent threshold) + `_decide_bits`.
 * ``sorted`` (1-D only): `_close_bits_sorted_1d` (binary searches over the sorted
   values of the trajectory) + `_decide_bits`; the argsort of each trajectory, which an
   index could store, is reported separately as ``argsort``.
@@ -36,6 +38,7 @@ from numba import get_num_threads, njit
 
 from trajsearch.frechet._decider import (
     _close_bits,
+    _close_bits_fast,
     _close_bits_sorted_1d,
     _decide_bitparallel,
     _decide_bits,
@@ -77,6 +80,13 @@ def _run_fused(query, data, delta):
 def _run_build(query, data, delta, out):
     for n in range(data.shape[0]):
         out[n] = _close_bits(query, data[n], delta)
+    return out.shape[0]
+
+
+@njit
+def _run_fast_build(query, data, delta, out):
+    for n in range(data.shape[0]):
+        out[n] = _close_bits_fast(query, data[n], delta)
     return out.shape[0]
 
 
@@ -136,6 +146,9 @@ def main() -> None:
                 fused_s, fused_n = _median_time(_run_fused, query, data, delta)
                 build_s, _ = _median_time(_run_build, query, data, delta, close)
                 dp_s, dp_n = _median_time(_run_dp, close, length)
+                fast_close = np.empty_like(close)
+                fast_s, _ = _median_time(_run_fast_build, query, data, delta, fast_close)
+                assert np.array_equal(fast_close, close)
                 assert bounded_n == fused_n == dp_n == expected, (bounded_n, fused_n, dp_n)
                 row = {
                     "T": length,
@@ -149,6 +162,7 @@ def main() -> None:
                     "fused_us": 1e6 * fused_s / size,
                     "build_us": 1e6 * build_s / size,
                     "dp_us": 1e6 * dp_s / size,
+                    "fast_build_us": 1e6 * fast_s / size,
                 }
                 if dims == 1:
                     sorted_close = np.empty_like(close)
@@ -170,7 +184,8 @@ def _format(row: dict[str, float]) -> str:
         f"T={row['T']:>3} D={row['D']} p{row['percentile']:<2} true={row['true']:>4} | "
         f"pair {row['pair_us']:8.1f} | bounded {row['bounded_us']:8.1f} | "
         f"fused {row['fused_us']:8.1f} | bits {row['build_us'] + row['dp_us']:8.1f} "
-        f"(build {row['build_us']:8.1f} + dp {row['dp_us']:6.2f})"
+        f"(build {row['build_us']:8.1f} + dp {row['dp_us']:6.2f}) | "
+        f"fast {row['fast_build_us'] + row['dp_us']:7.1f}"
     )
     if "sorted_build_us" in row:
         text += (

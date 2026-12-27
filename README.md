@@ -114,6 +114,9 @@ print(report["recall_at_k"])
 trajectory with the NumPy reference, so run it on a subset of the database. Recall
 depends on `candidate_k` relative to the number of trajectories `N`, so check it with
 `evaluate_retrieval` at the size you deploy.
+`search(query, k=10, mode="exact")` returns the true nearest rows of the whole database
+instead, computing only those that lower bounds cannot rule out; see
+[Exact search](https://bibymaths.github.io/trajsearch/guide/exact-search/).
 
 ## Command line
 

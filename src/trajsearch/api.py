@@ -9,7 +9,14 @@ from typing import Any
 
 import numpy as np
 
+from ._exact import exact_topk
 from ._version import __version__
+from .bounds import (
+    PivotTable,
+    cheap_lower_bounds,
+    fit_bounds,
+    simplification_lower_bounds,
+)
 from .config import IndexConfig
 from .embeddings import EmbeddingTransformer
 from .frechet import (
@@ -17,7 +24,7 @@ from .frechet import (
     frechet_numba,
     frechet_numpy,
 )
-from .frechet.numba import _frechet_numba_topk
+from .frechet.numba import _canonical_query, _frechet_numba_topk, _seed_size
 from .index import build_index, load_faiss_index, save_faiss_index
 from .pointwise import pointwise_differences
 from .results import BatchSearchResults, SearchResults
@@ -35,6 +42,10 @@ from .timecourse import (
 from .validation import TrajectoryInput, canonicalize_trajectories, validate_query
 
 METHODS = ("frechet", "pointwise")
+
+
+# Above this magnitude, squared coordinate differences may overflow float64.
+_OVERFLOW = 1e150
 
 
 def _describe(index: int, labels: np.ndarray | None) -> str:
@@ -209,6 +220,7 @@ class TrajectorySearch:
         self.value_scale: float | np.ndarray | None = None
         self.retrieval_grid: np.ndarray | None = None
         self.retrieval_rows: np.ndarray | None = None
+        self._exact_cache: dict[str, Any] | None = None
 
     @property
     def fitted(self) -> bool:
@@ -334,6 +346,7 @@ class TrajectorySearch:
         self.retrieval_grid = grid
         self.retrieval_rows = rows
         self.index = index
+        self._exact_cache = None
         return self
 
     def _check_one_grid(
@@ -687,6 +700,7 @@ class TrajectorySearch:
         times: Any = None,
         among: Any = None,
         value_scale: float | None = None,
+        mode: str = "faiss",
     ) -> SearchResults:
         """Return the ``k`` nearest trajectories by exact distance.
 
@@ -703,16 +717,24 @@ class TrajectorySearch:
                 entity or condition chosen first.
             value_scale: The query's noise level. Defaults to the engine's when that
                 is one number; required when `fit` had one per trajectory.
+            mode: ``"faiss"`` (default) reranks the FAISS candidates exactly.
+                ``"exact"`` returns the true ``k`` nearest of all rows, the same as
+                ``among=`` every row, but skips rows that lower bounds rule out (see
+                `prepare_exact`); ``candidate_k`` is then ignored, distances come from
+                the Numba kernel, and ``exact_evaluations`` counts the rows computed.
+                Only for ``method="frechet"`` and without ``among``.
 
         Returns:
-            The top matches (ties broken by index) and the full candidate pool.
+            The top matches (ties broken by index) and the full candidate pool
+            (with ``mode="exact"``, every row whose distance was computed).
 
         Raises:
             RuntimeError: If the engine has not been fitted.
             ValueError: If ``k`` or ``candidate_k`` is not positive, the query
                 dimensions do not match, ``times`` or ``value_scale`` is missing or
                 invalid, the query's times do not cover the retrieval grid, or
-                ``among`` is invalid.
+                ``among`` is invalid; or ``mode`` is unknown, or ``"exact"`` with
+                ``among`` or ``method="pointwise"``.
 
         Example:
             >>> import numpy as np
@@ -740,6 +762,14 @@ class TrajectorySearch:
             )
         q_times = self._query_times(q, times)
         q_scale = self._query_scale(value_scale)
+        if mode not in ("faiss", "exact"):
+            raise ValueError("mode must be 'faiss' or 'exact'")
+        if mode == "exact":
+            if among is not None:
+                raise ValueError("mode='exact' already compares every row; do not pass among")
+            if self.method != "frechet":
+                raise ValueError("mode='exact' needs method='frechet'")
+            return self._search_exact(q, q_times, q_scale, k)
         if among is not None:
             candidate_ids = self._among_rows(among)
             candidate_faiss = np.full(len(candidate_ids), np.nan)
@@ -769,6 +799,145 @@ class TrajectorySearch:
             max_differences=None if largest is None else largest[top],
             retrieval=retrieval,
             excluded=excluded,
+        )
+
+    def prepare_exact(
+        self,
+        *,
+        n_pivots: int = 16,
+        n_point_pivots: int = 16,
+        simplify_stride: int = 1,
+    ) -> TrajectorySearch:
+        """Build the lower bounds that ``search(..., mode="exact")`` prunes with.
+
+        Called automatically, with these defaults, by the first exact search after
+        `fit` or `load`. Nothing is saved: the bounds are rebuilt from the
+        trajectories, deterministically for the engine's ``random_state``. The bounds
+        keep a float64 copy of the trajectories (as compared, with times and value
+        scales applied), a few numbers per row, and an ``N x n_pivots`` table of exact
+        distances, which costs ``n_pivots * N`` distance computations to build.
+
+        Args:
+            n_pivots: Reference trajectories for the triangle-inequality bound
+                (0 disables it).
+            n_point_pivots: Points for the nearest-vertex bound (0 disables it).
+            simplify_stride: Keep every ``simplify_stride``-th point for the
+                simplification bound (1, the default, disables it: on random walks
+                of length 128 it never improved on the cheaper bounds).
+
+        Returns:
+            The engine itself.
+
+        Raises:
+            RuntimeError: If the engine has not been fitted.
+            ValueError: If a setting is negative, or ``simplify_stride`` is below 1.
+        """
+        self._require_fitted()
+        if n_pivots < 0 or n_point_pivots < 0 or simplify_stride < 1:
+            raise ValueError("n_pivots and n_point_pivots must be >= 0, simplify_stride >= 1")
+        assert self.trajectories is not None
+        n = len(self.trajectories)
+        points: np.ndarray | list[np.ndarray]
+        if self._plain:
+            if isinstance(self.trajectories, np.ndarray):
+                array = np.asarray(self.trajectories)
+                array = array[:, :, None] if array.ndim == 2 else array
+                points = np.ascontiguousarray(array, dtype=np.float64)
+            else:
+                points = [_canonical_query(item) for item in self.trajectories]
+        else:
+            rows = self._rows_points(np.arange(n), with_time=True)
+            if isinstance(rows, np.ndarray):
+                points = np.ascontiguousarray(rows, dtype=np.float64)
+            else:
+                points = [_canonical_query(item) for item in rows]
+        largest = (
+            float(np.abs(points).max())
+            if isinstance(points, np.ndarray)
+            else max(float(np.abs(item).max()) for item in points)
+        )
+        if largest > _OVERFLOW:
+            # Squared differences could overflow to inf; bounds would be meaningless, so
+            # every row is computed (still exact, no pruning).
+            self._exact_cache = {"points": points, "overflow": True}
+            return self
+        seed = int(self.embedding.random_state)
+        state = fit_bounds(
+            points,
+            n_point_pivots=n_point_pivots,
+            simplify_stride=simplify_stride,
+            random_state=seed,
+        )
+        table = PivotTable.fit(points, n_pivots=n_pivots, random_state=seed) if n_pivots else None
+        self._exact_cache = {
+            "points": points,
+            "state": state,
+            "pivots": table,
+            "simplify": simplify_stride > 1,
+            "overflow": False,
+        }
+        return self
+
+    def _search_exact(
+        self, query: np.ndarray, times: np.ndarray | None, scale: float | None, k: int
+    ) -> SearchResults:
+        if self._exact_cache is None:
+            self.prepare_exact()
+        cache = self._exact_cache
+        assert cache is not None and self.labels is not None
+        n = self.n_trajectories
+        points = cache["points"]
+        q = (
+            _canonical_query(query)
+            if self._plain
+            else self._query_points(query, times, scale, with_time=True)
+        )
+        if cache["overflow"] or float(np.abs(q).max()) > _OVERFLOW:
+            everything = np.asarray(frechet_numba(q, points), dtype=np.float64).reshape(-1)
+            top = np.lexsort((np.arange(n), everything))[: min(k, n)]
+            return SearchResults(
+                indices=top,
+                labels=self.labels[top],
+                distances=everything[top],
+                candidate_indices=np.arange(n),
+                candidate_distances=np.full(n, np.nan),
+                backend="numba",
+                method=self.method,
+                retrieval="exact",
+                excluded=0,
+                exact_evaluations=n,
+            )
+        seed: np.ndarray | None = None
+        grid = self.retrieval_grid
+        if self.times is None or (grid is not None and times is not None and covers(times, grid)):
+            seed, _ = self._faiss_candidates(query, times, scale, _seed_size(min(k, n)))
+        state = cache["state"]
+        table: PivotTable | None = cache["pivots"]
+        outcome = exact_topk(
+            q,
+            points,
+            k,
+            seed_rows=seed,
+            lower_bounds=cheap_lower_bounds(state, q),
+            refine=(
+                (lambda rows: simplification_lower_bounds(state, q, rows))
+                if cache["simplify"]
+                else None
+            ),
+            pivot_rows=None if table is None else table.pivot_rows,
+            pivot_bounds=None if table is None else table.lower_bounds,
+        )
+        return SearchResults(
+            indices=outcome.rows,
+            labels=self.labels[outcome.rows],
+            distances=outcome.distances,
+            candidate_indices=outcome.computed,
+            candidate_distances=np.full(len(outcome.computed), np.nan),
+            backend="numba",
+            method=self.method,
+            retrieval="exact",
+            excluded=0,
+            exact_evaluations=outcome.evaluations,
         )
 
     def _row_points_length(self) -> int:
@@ -806,6 +975,7 @@ class TrajectorySearch:
         times: Any = None,
         among: Any = None,
         value_scale: Any = None,
+        mode: str = "faiss",
     ) -> BatchSearchResults:
         """Search several equal-length queries.
 
@@ -816,6 +986,7 @@ class TrajectorySearch:
             times: One grid for all queries (shape ``(T,)``) or one per query.
             among: Rows to compare exactly, the same for every query (see `search`).
             value_scale: One noise level for all queries or one per query.
+            mode: ``"faiss"`` or ``"exact"``, as in `search`.
 
         Returns:
             One `SearchResults` per query.
@@ -841,6 +1012,7 @@ class TrajectorySearch:
                 times=query_times[position],
                 among=among,
                 value_scale=scales[position],
+                mode=mode,
             )
             results.append(result)
         return BatchSearchResults(results)

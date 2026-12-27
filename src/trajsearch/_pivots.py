@@ -31,12 +31,15 @@ if njit is not None:
         return output
 
     @njit(cache=True, parallel=True)  # type: ignore[untyped-decorator]
-    def _max_abs_difference(table: np.ndarray, query_distances: np.ndarray) -> np.ndarray:
+    def _max_abs_difference(
+        table: np.ndarray, query_distances: np.ndarray, margin: float
+    ) -> np.ndarray:
         output = np.zeros(table.shape[0], dtype=np.float64)
         for i in prange(table.shape[0]):
             best = 0.0
             for j in range(table.shape[1]):
-                gap = abs(query_distances[j] - table[i, j])
+                a, b = query_distances[j], table[i, j]
+                gap = abs(a - b) - margin * (a + b)
                 if gap > best:
                     best = gap
             output[i] = best
@@ -168,10 +171,19 @@ def farthest_first(
     return np.asarray(rows, dtype=np.int64), table
 
 
-def max_abs_difference(table: np.ndarray, query_distances: np.ndarray) -> np.ndarray:
-    """``max_j |query_distances[j] - table[i, j]|`` per row (0 when ``m == 0``)."""
+def max_abs_difference(
+    table: np.ndarray, query_distances: np.ndarray, margin: float = 0.0
+) -> np.ndarray:
+    """``max(0, max_j |a_j - b_ij| - margin * (a_j + b_ij))`` per row, ``a`` the query's
+    distances and ``b = table`` (0 when ``m == 0``).
+
+    Both distances carry rounding error relative to their own size, which can exceed
+    `bounds.PRUNE_SLACK` relative to a much smaller threshold; ``margin`` removes it.
+    """
     if njit is None:  # pragma: no cover - Numba is a package dependency
         if table.shape[1] == 0:
             return np.zeros(table.shape[0], dtype=np.float64)
-        return np.asarray(np.abs(table - query_distances[None, :]).max(axis=1))
-    return np.asarray(_max_abs_difference(table, query_distances))
+        q = query_distances[None, :]
+        gaps = np.abs(table - q) - margin * (table + q)
+        return np.asarray(np.maximum(gaps.max(axis=1), 0.0))
+    return np.asarray(_max_abs_difference(table, query_distances, float(margin)))

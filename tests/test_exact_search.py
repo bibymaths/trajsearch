@@ -143,3 +143,34 @@ def test_exact_topk_driver_without_bounds() -> None:
         exact_topk(query, data, 0)
     with pytest.raises(ValueError, match="empty"):
         exact_topk(query, data[:0], 1)
+
+
+def test_exact_mode_large_magnitudes_keep_the_true_nearest() -> None:
+    # Values near 1e8 with neighbours 3e-3 apart: the pivot-table bound combines two
+    # distances near 1e8, whose rounding exceeds the pruning slack unless allowed for.
+    t, gap = 8, 3e-3
+    for trial in range(10):
+        rng = np.random.default_rng(trial)
+        query = np.array([1e8, 5e3]) + np.cumsum(rng.normal(scale=1e-2, size=(t, 2)), axis=0)
+        nearest = query + np.array([gap, 0.0])
+        close = float(frechet_numba(query, nearest))
+        runner_up = query + np.array([0.0, close + 3e-9])
+        fill = [query + np.array([0.05 + 0.002 * i, 0.0]) for i in range(300)]
+        data = np.stack([np.zeros((t, 2)), runner_up, *fill, nearest])
+        engine = TrajectorySearch(faiss_index="flat", backend="numba", standardize=False)
+        engine.fit(data)
+        _same(engine, query, 1)
+        _same(engine, query, 3)
+
+
+def test_exact_mode_overflowing_magnitudes_compute_every_row() -> None:
+    rng = np.random.default_rng(11)
+    data = rng.normal(size=(40, 6, 1)) * 1e160
+    engine = TrajectorySearch(faiss_index="flat", backend="numba", standardize=False)
+    with pytest.warns(RuntimeWarning):  # FAISS sees float32 infinities
+        engine.fit(data)
+    got = engine.search(data[0], k=3, mode="exact")
+    want = engine.search(data[0], k=3, among=np.arange(40))
+    np.testing.assert_array_equal(got.indices, want.indices)
+    np.testing.assert_array_equal(got.distances, want.distances)
+    assert got.exact_evaluations == 40

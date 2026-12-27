@@ -282,18 +282,21 @@ class PivotTable:
     pivot_rows: np.ndarray
     table: np.ndarray
 
-    def __init__(self, pivot_rows: np.ndarray, table: np.ndarray) -> None:
+    def __init__(self, pivot_rows: np.ndarray, table: np.ndarray, *, dimension: int = 64) -> None:
         """Wrap fitted pivots; use `fit` to compute them.
 
         Args:
             pivot_rows: Database rows used as reference curves, ``(m,)``.
             table: Distances from every curve to every pivot, ``(N, m)``.
+            dimension: Coordinates per point; sets the rounding allowance subtracted
+                from each bound (a larger value only loosens the bound slightly).
 
         Raises:
             ValueError: If ``table`` does not have one column per pivot.
         """
         self.pivot_rows = np.asarray(pivot_rows, dtype=np.int64)
         self.table = np.ascontiguousarray(table, dtype=np.float64)
+        self.margin = _bk.rounding_margin(int(dimension))
         if self.table.ndim != 2 or self.table.shape[1] != self.pivot_rows.shape[0]:
             raise ValueError("table must have shape (N, len(pivot_rows))")
 
@@ -327,7 +330,7 @@ class PivotTable:
             raise ValueError("n_pivots must be non-negative")
         database = _pivots.Database(points)
         rows, table = _pivots.farthest_first(database, int(n_pivots), int(random_state))
-        return cls(rows, table)
+        return cls(rows, table, dimension=database.dim)
 
     def query_distances(self, query: np.ndarray, points: Points) -> np.ndarray:
         """Exact distances from the query to the ``m`` pivots, shape ``(m,)``.
@@ -365,4 +368,4 @@ class PivotTable:
         distances = np.ascontiguousarray(query_distances, dtype=np.float64)
         if distances.shape != self.pivot_rows.shape:
             raise ValueError("query_distances must have shape (m,)")
-        return _pivots.max_abs_difference(self.table, distances)
+        return _pivots.max_abs_difference(self.table, distances, self.margin)

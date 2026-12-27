@@ -115,6 +115,10 @@ if njit is not None:
         # The largest float64 x >= 0 with np.sqrt(x) <= delta. np.sqrt is correctly
         # rounded, hence monotone, so {x >= 0 : sqrt(x) <= delta} is [0, t] and
         # ``sqrt(total) <= delta`` is exactly ``total <= t``: no sqrt per cell.
+        if not delta >= 0.0:  # negative or NaN: no distance (>= 0) is <= delta
+            return -1.0
+        if delta == np.inf:
+            return float(np.inf)
         x = delta * delta
         while x > 0.0 and np.sqrt(x) > delta:
             x = np.nextafter(x, -np.inf)
@@ -162,6 +166,8 @@ if njit is not None:
         words = (columns + 63) >> 6
         values = trajectory[order, 0]
         output = np.zeros((rows, words), dtype=np.uint64)
+        if not delta >= 0.0:  # negative or NaN: nothing is close
+            return output
         for i in range(rows):
             q = query[i, 0]
             # lower: first k with values[k] >= q or close (monotone False -> True)

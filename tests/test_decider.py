@@ -103,3 +103,20 @@ def test_square_threshold_is_the_largest_square_below_delta() -> None:
         assert limit >= 0.0
         assert np.sqrt(limit) <= delta
         assert np.sqrt(np.nextafter(limit, np.inf)) > delta
+
+
+def test_negative_and_infinite_thresholds() -> None:
+    from trajsearch.frechet._decider import (
+        _close_bits_fast,
+        _close_bits_sorted_1d,
+        _square_threshold,
+    )
+
+    q = np.zeros((5, 1))
+    assert _square_threshold(np.inf) == np.inf
+    assert _square_threshold(-1.0) == -1.0
+    assert _square_threshold(-5e-324) == -1.0
+    assert _close_bits_fast(q, q, np.inf).any()
+    for delta in (-1.0, -5e-324):
+        assert not _close_bits_fast(q, q, delta).any()
+        assert not _close_bits_sorted_1d(q, q, np.argsort(q[:, 0]), delta).any()

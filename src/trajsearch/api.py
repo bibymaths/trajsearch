@@ -44,6 +44,10 @@ from .validation import TrajectoryInput, canonicalize_trajectories, validate_que
 METHODS = ("frechet", "pointwise")
 
 
+# Above this magnitude, squared coordinate differences may overflow float64.
+_OVERFLOW = 1e150
+
+
 def _describe(index: int, labels: np.ndarray | None) -> str:
     if labels is None:
         return f"trajectory {index}"
@@ -847,6 +851,16 @@ class TrajectorySearch:
                 points = np.ascontiguousarray(rows, dtype=np.float64)
             else:
                 points = [_canonical_query(item) for item in rows]
+        largest = (
+            float(np.abs(points).max())
+            if isinstance(points, np.ndarray)
+            else max(float(np.abs(item).max()) for item in points)
+        )
+        if largest > _OVERFLOW:
+            # Squared differences could overflow to inf; bounds would be meaningless, so
+            # every row is computed (still exact, no pruning).
+            self._exact_cache = {"points": points, "overflow": True}
+            return self
         seed = int(self.embedding.random_state)
         state = fit_bounds(
             points,
@@ -860,6 +874,7 @@ class TrajectorySearch:
             "state": state,
             "pivots": table,
             "simplify": simplify_stride > 1,
+            "overflow": False,
         }
         return self
 
@@ -877,6 +892,21 @@ class TrajectorySearch:
             if self._plain
             else self._query_points(query, times, scale, with_time=True)
         )
+        if cache["overflow"] or float(np.abs(q).max()) > _OVERFLOW:
+            everything = np.asarray(frechet_numba(q, points), dtype=np.float64).reshape(-1)
+            top = np.lexsort((np.arange(n), everything))[: min(k, n)]
+            return SearchResults(
+                indices=top,
+                labels=self.labels[top],
+                distances=everything[top],
+                candidate_indices=np.arange(n),
+                candidate_distances=np.full(n, np.nan),
+                backend="numba",
+                method=self.method,
+                retrieval="exact",
+                excluded=0,
+                exact_evaluations=n,
+            )
         seed: np.ndarray | None = None
         grid = self.retrieval_grid
         if self.times is None or (grid is not None and times is not None and covers(times, grid)):

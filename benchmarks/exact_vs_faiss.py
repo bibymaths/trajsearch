@@ -338,6 +338,10 @@ def benchmark_one(
                 rows.append({**row, **measured})
         elif method == "exact":
             row = {**base, "method": method, "candidate_k": None, "fit_seconds": flat_fit}
+            if hasattr(flat, "prepare_exact"):  # time the bounds, built once per engine
+                start = time.perf_counter()
+                flat.prepare_exact()
+                row["prepare_seconds"] = time.perf_counter() - start
             if not exact_mode_available(flat, queries[0], k):
                 rows.append({**row, "status": "not available"})
             else:
@@ -421,6 +425,7 @@ CSV_COLUMNS = (
     "max_distance_mismatch",
     "exact_evaluations_per_query",
     "fit_seconds",
+    "prepare_seconds",
     "first_call_seconds",
     "warm_median_seconds",
     "warm_min_seconds",

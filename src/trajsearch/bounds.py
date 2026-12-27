@@ -36,6 +36,8 @@ from typing import TypeAlias
 
 import numpy as np
 
+from trajsearch import _pivots
+
 Points: TypeAlias = np.ndarray | Sequence[np.ndarray]
 """A database of curves as points: ``(N, T, D)`` float64, or a list of ``(T_i, D)``."""
 
@@ -146,37 +148,121 @@ def simplification_lower_bounds(
 class PivotTable:
     """LAESA-style table of exact distances to ``m`` reference curves (bound 5).
 
+    The bound is admissible because the discrete Fréchet distance is a metric on
+    curves and so satisfies the triangle inequality: for every reference curve ``R``,
+    ``|frechet(Q, R) - frechet(P, R)| <= frechet(Q, P)``. It holds for the curves as
+    compared, that is for the points from `trajsearch.timecourse.time_value_points`
+    (with a time column, and with scaled values), so the table must be fitted on the
+    same points the search compares. In floating point the computed distances differ
+    from the exact ones by a few units in the last place, so the bound can exceed the
+    computed distance by that much; `PRUNE_SLACK` in `prunable` absorbs it.
+
+    Pivots are database rows chosen farthest-first. Fitting computes ``m * N`` exact
+    distances with the same parallel Numba kernel the search uses; the table holds
+    ``N * m`` float64 values, ``8 * N * m`` bytes (51.2 MB for ``N = 200000``,
+    ``m = 32``).
+
     Attributes:
-        pivot_rows: Database rows used as reference curves, ``(m,)``.
-        table: ``frechet(P_i, R_j)`` for every curve and pivot, ``(N, m)``.
+        pivot_rows: Database rows used as reference curves, ``(m,)`` int64.
+        table: ``frechet(P_i, R_j)`` for every curve and pivot, ``(N, m)`` float64.
+
+    Example:
+        >>> import numpy as np
+        >>> from trajsearch import frechet_numpy
+        >>> from trajsearch.bounds import PivotTable
+        >>> rng = np.random.default_rng(0)
+        >>> points = rng.normal(size=(50, 20, 1)).cumsum(axis=1)
+        >>> pivots = PivotTable.fit(points, n_pivots=4)
+        >>> query = points[7] + 0.1
+        >>> bounds = pivots.lower_bounds(pivots.query_distances(query, points))
+        >>> bool((bounds <= frechet_numpy(query, points) + 1e-12).all())
+        True
     """
 
     pivot_rows: np.ndarray
     table: np.ndarray
 
+    def __init__(self, pivot_rows: np.ndarray, table: np.ndarray) -> None:
+        """Wrap fitted pivots; use `fit` to compute them.
+
+        Args:
+            pivot_rows: Database rows used as reference curves, ``(m,)``.
+            table: Distances from every curve to every pivot, ``(N, m)``.
+
+        Raises:
+            ValueError: If ``table`` does not have one column per pivot.
+        """
+        self.pivot_rows = np.asarray(pivot_rows, dtype=np.int64)
+        self.table = np.ascontiguousarray(table, dtype=np.float64)
+        if self.table.ndim != 2 or self.table.shape[1] != self.pivot_rows.shape[0]:
+            raise ValueError("table must have shape (N, len(pivot_rows))")
+
     @classmethod
     def fit(cls, points: Points, *, n_pivots: int = 16, random_state: int = 0) -> PivotTable:
         """Select pivots (farthest-first from a seeded start) and fill the table.
 
+        The first pivot is a row drawn from ``numpy.random.default_rng(random_state)``;
+        each next pivot is the row whose minimum distance to the pivots chosen so far
+        is largest, ties to the lowest row index. Every distance computed on the way
+        is a table column, so fitting costs exactly ``m * N`` exact distances. A row
+        at distance 0 from a chosen pivot (a duplicate) is never chosen, so fewer
+        than ``n_pivots`` pivots are returned when the database has fewer distinct
+        curves (in particular when ``N < n_pivots``). Deterministic for a given
+        ``random_state``.
+
         Args:
             points: The database as points.
-            n_pivots: Number of reference curves ``m``.
+            n_pivots: Number of reference curves ``m`` (0 gives an empty table and
+                bounds of 0).
             random_state: Seed for the first pivot.
 
         Returns:
             The fitted table.
+
+        Raises:
+            ValueError: If ``n_pivots`` is negative or ``points`` is empty, not
+                finite or of mixed dimension.
         """
-        raise NotImplementedError
+        if n_pivots < 0:
+            raise ValueError("n_pivots must be non-negative")
+        database = _pivots.Database(points)
+        rows, table = _pivots.farthest_first(database, int(n_pivots), int(random_state))
+        return cls(rows, table)
 
     def query_distances(self, query: np.ndarray, points: Points) -> np.ndarray:
         """Exact distances from the query to the ``m`` pivots, shape ``(m,)``.
 
+        Only the pivot rows of ``points`` are read.
+
         Args:
             query: The query as points, ``(T, D)`` float64.
             points: The same database the table was fitted on.
+
+        Returns:
+            ``frechet(Q, R_j)`` per pivot, from the same kernel as the table.
+
+        Raises:
+            ValueError: If the query does not match the dimension of the pivots.
         """
-        raise NotImplementedError
+        if len(self.pivot_rows) == 0:
+            return np.zeros(0, dtype=np.float64)
+        curves = [np.asarray(points[int(row)], dtype=np.float64) for row in self.pivot_rows]
+        pivots = _pivots.Database(curves)
+        return pivots.distances(_pivots.canonical_query(query, pivots.dim))
 
     def lower_bounds(self, query_distances: np.ndarray) -> np.ndarray:
-        """``max_j |query_distances[j] - table[i, j]|`` for every curve, ``(N,)``."""
-        raise NotImplementedError
+        """``max_j |query_distances[j] - table[i, j]|`` for every curve, ``(N,)``.
+
+        Args:
+            query_distances: From `query_distances`, ``(m,)``.
+
+        Returns:
+            Admissible lower bounds on ``frechet(Q, P_i)``; 0 when ``m == 0``.
+
+        Raises:
+            ValueError: If ``query_distances`` does not have one entry per pivot.
+        """
+        distances = np.ascontiguousarray(query_distances, dtype=np.float64)
+        if distances.shape != self.pivot_rows.shape:
+            raise ValueError("query_distances must have shape (m,)")
+        return _pivots.max_abs_difference(self.table, distances)

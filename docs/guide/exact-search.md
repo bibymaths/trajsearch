@@ -36,6 +36,34 @@ results are exact, ties included. How many rows are skipped depends on the data:
 bounds are weak when many curves start and end at the same points and span the same
 range, and when no row is close to the query.
 
+## Measured
+
+`benchmarks/exact_vs_faiss.py`, raw output in `benchmarks/results/exact-search/`:
+random walks (`walk`), the same walks z-normalised per curve (`znorm`) and closed loops
+whose first and last points coincide (`loop`); length 128, one dimension, k = 10, 20
+queries per set (half perturbed database rows, half new curves). Recall counts a match
+as correct when its distance is at most the true 10th distance. HNSW with `hnsw_m=32`,
+`ef_search=128` and 5,000 candidates; the bounds use the defaults of `prepare_exact`.
+Median per-query latency after one warm-up search; building the bounds (`prepare`) is
+reported separately. AMD EPYC 7451, 96 threads, no GPU, Python 3.13.18, FAISS 1.15.0,
+Numba 0.67.0; the machine was shared (load average 7 to 47), so times are indicative.
+
+| Data | N | HNSW recall (worst query) | HNSW latency | Exact recall | Rows computed | Exact latency | Prepare | Every row (`among=`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| walk | 20,000 | 0.98 (0.8) | 23.5 ms | 1.0 | 356 | 4.3 ms | 0.5 s | 42 ms |
+| walk | 200,000 | 0.73 (0.4) | 27.0 ms | 1.0 | 1,596 | 28.9 ms | 3.5 s | 411 ms |
+| znorm | 20,000 | 0.86 (0.3) | 21.4 ms | 1.0 | 503 | 4.4 ms | 0.4 s | 42 ms |
+| znorm | 200,000 | 0.46 (0.2) | 27.2 ms | 1.0 | 1,653 | 17.3 ms | 4.3 s | 433 ms |
+| loop | 20,000 | 0.995 (0.9) | 20.2 ms | 1.0 | 219 | 3.7 ms | 0.5 s | 49 ms |
+| loop | 200,000 | 0.80 (0.5) | 24.4 ms | 1.0 | 716 | 18.2 ms | 4.3 s | 426 ms |
+
+Exact mode returned the same distances as computing every row in every query. With
+5,000 candidates HNSW recall fell from 0.98 to 0.73 on walks between 20,000 and
+200,000 rows. In an earlier run with 2,000 candidates (10,000 to 100,000 rows, walks) a
+flat index gave exactly the recall HNSW gave, so the loss comes from the embedding, not
+from HNSW. These are synthetic curves; how many rows the bounds rule out depends on
+the data, so measure on yours.
+
 ## Preparing the bounds
 
 The first exact search after `fit` or `load` builds the bounds, or call

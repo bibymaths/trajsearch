@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0 — 2026-12-27
+
+Exact search. Without `mode="exact"` every call gives the same results as 0.2.1.
 
 ### Added
 
@@ -15,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   `mode="faiss"` is unchanged.
 - `trajsearch.bounds`: admissible lower bounds on the discrete Fréchet distance
   (endpoints, bounding box, point pivots, simplification, pivot table).
+- `benchmarks/exact_vs_faiss.py`: tie-aware recall, rows computed and timings of FAISS
+  search against exact search; results in `benchmarks/results/exact-search/`.
+- Experiments, not part of the API: a bit-parallel Fréchet decider
+  (`trajsearch.frechet._decider`, `benchmarks/experiments/decider_bench.py`) and a
+  learned embedding (`benchmarks/experiments/learned_embedding.py`).
 
 ## 0.2.1 — 2026-12-27
 

@@ -31,10 +31,12 @@ signatures and the meaning of each return value are fixed.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypeAlias
 
 import numpy as np
+
+from trajsearch import _bound_kernels as _bk
 
 Points: TypeAlias = np.ndarray | Sequence[np.ndarray]
 """A database of curves as points: ``(N, T, D)`` float64, or a list of ``(T_i, D)``."""
@@ -77,6 +79,11 @@ class BoundState:
         simplified: Simplified curves, one ``(T'_i, D)`` array per curve.
         simplification_error: ``frechet(P_i, simplified[i])`` as computed (an upper
             bound on it is also allowed), ``(N,)``.
+        simplify_stride: The stride ``simplified`` was made with; the query is
+            simplified with the same stride. ``1`` means bound 4 is disabled.
+        simplified_points: ``simplified`` concatenated, ``(sum T'_i, D)``; ``None``
+            to rebuild it from ``simplified`` on first use.
+        simplified_offsets: Start of each curve in ``simplified_points``, ``(N + 1,)``.
     """
 
     first: np.ndarray
@@ -87,6 +94,9 @@ class BoundState:
     pivot_distances: np.ndarray
     simplified: list[np.ndarray]
     simplification_error: np.ndarray
+    simplify_stride: int = 1
+    simplified_points: np.ndarray | None = field(default=None, repr=False)
+    simplified_offsets: np.ndarray | None = field(default=None, repr=False)
 
 
 def fit_bounds(
@@ -110,8 +120,61 @@ def fit_bounds(
 
     Returns:
         The fitted `BoundState`.
+
+    Raises:
+        ValueError: If a curve is empty, dimensions differ or a parameter is negative.
+
+    Example:
+        >>> import numpy as np
+        >>> from trajsearch import frechet_numpy
+        >>> rng = np.random.default_rng(0)
+        >>> db = rng.normal(size=(50, 32, 1)).cumsum(axis=1)
+        >>> state = fit_bounds(db, n_point_pivots=4, simplify_stride=4)
+        >>> q = db[3] + 0.1
+        >>> exact = frechet_numpy(q, db)
+        >>> bool((cheap_lower_bounds(state, q) <= exact).all())
+        True
+        >>> rows = np.arange(50)
+        >>> bool((simplification_lower_bounds(state, q, rows) <= exact).all())
+        True
     """
-    raise NotImplementedError
+    if n_point_pivots < 0 or simplify_stride < 1:
+        raise ValueError("n_point_pivots must be >= 0 and simplify_stride >= 1")
+    flat, offsets, length = _bk.flatten(points)
+    n = len(offsets) - 1
+    dims = flat.shape[1]
+    starts, ends = offsets[:-1], offsets[1:]
+    if length > 0:
+        curves = flat.reshape(n, length, dims)
+        lower, upper = curves.min(axis=1), curves.max(axis=1)
+    else:
+        lower = np.minimum.reduceat(flat, starts, axis=0)
+        upper = np.maximum.reduceat(flat, starts, axis=0)
+    if n_point_pivots > 0:
+        pivots = _bk.choose_point_pivots(flat, n_point_pivots, random_state)
+        pivot_distances = _bk.nearest_vertex_kernel(flat, offsets, pivots)
+    else:
+        pivots = np.empty((0, dims), dtype=np.float64)
+        pivot_distances = np.empty((n, 0), dtype=np.float64)
+    if simplify_stride > 1:
+        simple, simple_offsets = _bk.simplify(flat, offsets, length, simplify_stride)
+        error = _bk.paired_frechet_kernel(flat, offsets, simple, simple_offsets)
+    else:
+        simple, simple_offsets = flat, offsets
+        error = np.zeros(n, dtype=np.float64)
+    return BoundState(
+        first=flat[starts].copy(),
+        last=flat[ends - 1].copy(),
+        lower=np.ascontiguousarray(lower),
+        upper=np.ascontiguousarray(upper),
+        pivots=pivots,
+        pivot_distances=np.ascontiguousarray(pivot_distances),
+        simplified=[simple[simple_offsets[i] : simple_offsets[i + 1]] for i in range(n)],
+        simplification_error=np.asarray(error, dtype=np.float64),
+        simplify_stride=simplify_stride,
+        simplified_points=simple,
+        simplified_offsets=simple_offsets,
+    )
 
 
 def cheap_lower_bounds(state: BoundState, query: np.ndarray) -> np.ndarray:
@@ -123,8 +186,28 @@ def cheap_lower_bounds(state: BoundState, query: np.ndarray) -> np.ndarray:
 
     Returns:
         ``max(endpoint, bbox, point_pivot)`` per curve; each term is admissible.
+
+    Raises:
+        ValueError: If the query dimension differs from the database's.
     """
-    raise NotImplementedError
+    q = _bk.canonical_query(query, dimension=state.first.shape[1])
+    query_pivot = _bk.nearest_vertex_distances(q, state.pivots)
+    margin = _bk.rounding_margin(q.shape[1])
+    return np.asarray(
+        _bk.cheap_kernel(
+            state.first,
+            state.last,
+            state.lower,
+            state.upper,
+            state.pivot_distances,
+            q[0],
+            q[-1],
+            q.min(axis=0),
+            q.max(axis=0),
+            query_pivot,
+            margin,
+        )
+    )
 
 
 def simplification_lower_bounds(
@@ -138,9 +221,27 @@ def simplification_lower_bounds(
         rows: Row indices to bound.
 
     Returns:
-        ``frechet(Q', P'_i) - eps_Q - eps_P_i`` per row.
+        ``frechet(Q', P'_i) - eps_Q - eps_P_i`` per row, less a rounding allowance of a
+        few ulps of ``frechet(Q', P'_i) + eps_Q + eps_P_i``. Zeros when bound 4 is
+        disabled (``simplify_stride=1``).
+
+    Raises:
+        ValueError: If the query dimension differs from the database's.
     """
-    raise NotImplementedError
+    q = _bk.canonical_query(query, dimension=state.first.shape[1])
+    rows = np.asarray(rows, dtype=np.int64).reshape(-1)
+    if state.simplify_stride <= 1:
+        return np.zeros(len(rows), dtype=np.float64)
+    if state.simplified_points is None or state.simplified_offsets is None:
+        state.simplified_points, state.simplified_offsets, _ = _bk.flatten(state.simplified)
+    keep = _bk.stride_indices(q.shape[0], state.simplify_stride)
+    simple = np.ascontiguousarray(q[keep])
+    query_error = 0.0 if len(keep) == len(q) else float(_bk.frechet_pair(q, simple))
+    core = np.asarray(
+        _bk.rows_frechet_kernel(simple, state.simplified_points, state.simplified_offsets, rows)
+    )
+    errors = query_error + state.simplification_error[rows]
+    return np.asarray(core - errors - _bk.rounding_margin(q.shape[1]) * (core + errors))
 
 
 class PivotTable:
